@@ -15,3 +15,14 @@ variable "environment" {
   type        = string
   default     = "dev"
 }
+
+variable "alarm_email" {
+  description = "Email for budget/cost alerts. Required, no default — so a fork never emails someone else's address."
+  type        = string
+}
+
+variable "budget_monthly_usd" {
+  description = "Monthly AWS Budget limit (USD). Alerts fire at 80% and 100% actual, and 100% forecasted."
+  type        = number
+  default     = 30
+}
