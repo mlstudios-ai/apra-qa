@@ -82,10 +82,11 @@ jobs:
 
       - name: terraform validate + plan (dev)
         env:
-          # CI only plans; a placeholder satisfies the required var. Real value is never
-          # in CI (gitignored terraform.tfvars). deployer_role_arn defaults empty here, so
-          # the plan runs as the read-only CI role, not the deployer.
-          TF_VAR_alarm_email: ci-noreply@example.com
+          # Real alarm email from an encrypted secret (never in the repo) so the plan
+          # doesn't spuriously show the budget changing; placeholder fallback for forks
+          # that haven't set the secret. deployer_role_arn defaults empty here, so the
+          # plan runs as the read-only CI role, not the deployer.
+          TF_VAR_alarm_email: ${{ secrets.ALARM_EMAIL || 'ci-noreply@example.com' }}
         run: |
           scripts/tf.sh dev validate
           scripts/tf.sh dev plan -lock=false -no-color -out=tfplan
