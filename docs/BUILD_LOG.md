@@ -18,7 +18,7 @@ A running record of what each build step delivered and **where to look to confir
 | 3 | CI pipeline + OIDC | ✅ applied (PR open) | [#4](https://github.com/mlstudios-ai/apra-qa/pull/4) |
 | 4 | Ingestion pipeline (local) | ✅ ingested (PR open) | — |
 | 5 | LangGraph agent (local) | ✅ verified (PR open) | — |
-| 6 | Eval harness + baseline | ✅ verified (PR open) | — |
+| 6 | Eval harness + baseline | ✅ verified (PR open) | [#9](https://github.com/mlstudios-ai/apra-qa/pull/9) |
 | 7 | Bedrock Guardrail | ⬜ not started | — |
 | 8 | Langfuse tracing | ⬜ not started | — |
 | 9 | FastAPI + Dockerfile (LWA) | ⬜ not started | — |
