@@ -325,3 +325,26 @@ documented choice, not an oversight.
   deploy at Step 10. This step is the local, streaming service + the LWA image.
 - **Rejected:** Mangum (can't stream, §5); buffering the full answer before responding
   (kills the streaming UX §6 wants).
+
+## Latency: everything in ap-southeast-2 + progressive status streaming — Step 9
+
+**Chosen:** run **all** Bedrock (Claude + Cohere embeddings) in **ap-southeast-2** via the
+`au.` (Australia) inference profile — same region as the app + guardrail. Cohere
+embed-english-v3 is available there and identical to what the index was built with, so the
+region move needs **no re-embed / re-ingest**. And stream **progressive status** events
+(`Understanding… → Found N passages… → Drafting…`) before the first answer token.
+**Why:** measured regulatory time-to-first-token dropped ~7s (us-east-1, trans-Pacific) →
+**~2.6–3.7s warm** in-region, and the `au.` profile keeps data **in-country** — a plus for a
+regulated demo. But a grounded RAG turn is inherently multi-step (routing LLM → retrieve →
+prefill), so the honest fix for *perceived* latency is the status stream: **first feedback at
+~0.02s**, never a blank screen. The immediate `status` frame is emitted before the graph
+streams (the routing hop alone is ~1–2s warm / ~4s cold).
+**Notes / deferred:**
+- **Pinecone stays us-east-1** — Pinecone serverless doesn't offer ap-southeast-2; it's a
+  single retrieval call (~fast after the embed moved in-region). External constraint, flagged.
+- **Cold start ~5s** first-token — provisioned-concurrency=1 at deploy (Step 10) is the fix
+  (already noted in the compute decision).
+- **`au.` vs `global.`:** `au.` = data residency; `global.` = more capacity / steadier under
+  load. Kept `au.` for residency; revisit if load variance hurts.
+- **Context prefill:** top_k=12 @ 2048 chars is the remaining first-token cost; trimming it
+  trades against recall — a Step-15 tuning lever, not changed here.

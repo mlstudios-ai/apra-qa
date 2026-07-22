@@ -108,6 +108,14 @@ curl localhost:8080/api/health
 ```
 Use a **unique `thread_id`** per conversation (it's the checkpointer key).
 
+**Latency (made shippable in this step):** all Bedrock moved to **ap-southeast-2** (`au.`
+Sydney inference profile; Cohere embed identical there → no re-ingest), and the chat stream
+now emits **progressive status** (`Understanding… → Found N passages… → Drafting…`). Measured:
+perceived latency **~0.02s** (immediate status), regulatory **first token ~2.6–3.7s warm**
+(was ~7s on us-east-1), data stays in-country. Cold start ~5s → provisioned-concurrency at
+Step 10. Pinecone stays us-east-1 (no ap-southeast-2 serverless). Config: `BEDROCK_REGION`,
+`BEDROCK_MODEL_ID_*` (`au.anthropic.claude-haiku-4-5-…`).
+
 **Deferred:** auth (Cognito) + quotas at Step 11; the cloud deploy (Lambda/Function URL/
 CloudFront) at Step 10.
 
