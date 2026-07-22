@@ -22,13 +22,17 @@ dependencies = [
     # Schemas + typed settings (no bare os.environ reads — §18)
     "pydantic>=2.7",
     "pydantic-settings>=2.3",
-    # Observability
-    "langfuse>=2.0",
+    # Observability — langfuse v4 (OTel-based). v2's LangChain callback imports the old
+    # langchain 0.x paths and is incompatible with our langchain-core 1.x stack; v4 is the
+    # version aligned with the current ecosystem. Its callback needs the `langchain`
+    # meta-package (below), which v2 would have required too.
+    "langfuse>=4,<5",
     # Ingestion — .docx structure-preserving extraction (§8) + per-document chunking
     "python-docx>=1.1",
     "langchain-text-splitters>=0.3",
     # Cost accounting / token counting
     "tiktoken>=0.7",
+    "langchain>=1,<2",
 ]
 
 [project.optional-dependencies]
