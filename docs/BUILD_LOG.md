@@ -14,7 +14,7 @@ A running record of what each build step delivered and **where to look to confir
 |---|---|---|---|
 | 0 | Repo hygiene | ✅ merged | [#1](https://github.com/mlstudios-ai/apra-qa/pull/1) |
 | 1 | Terraform remote-state backend | ✅ merged | [#2](https://github.com/mlstudios-ai/apra-qa/pull/2) |
-| 2 | Budget + ECR + dev provider | 🔨 in progress (awaiting apply approval) | — |
+| 2 | Budget + ECR + dev provider | 🔨 ECR applied; budget blocked on admin IAM + cost-tag activation | — |
 | 3 | CI pipeline + OIDC | ⬜ not started | — |
 | 4 | Ingestion pipeline (local) | ⬜ not started | — |
 | 5 | LangGraph agent (local) | ⬜ not started | — |
@@ -82,24 +82,50 @@ present with a VersionId · **lock negative test** (a held lock blocked `terrafo
 
 ## Step 2 — Budget + ECR + dev provider 🔨
 
-**Building:** $30/mo AWS Budget with email alerts; ECR repo for the shared app image;
-`docs/ARCHITECTURE.md` decision log started. **Apply pending your approval** — this
-section gets the evidence + console locations once applied.
+**Done:**
+- ✅ **ECR repo `apraqa-app`** + lifecycle policy — applied (in Terraform state). Verified:
+  `IMMUTABLE` tags, `scanOnPush=true`, AES256; **ECR login succeeded** (auth + reach OK).
+- ✅ `docs/ARCHITECTURE.md` decision log started; `docs/STANDARD_PRACTICES.md` created.
 
-**Where to verify (human — AWS console), once applied:**
-- **Billing → Budgets** →
-  [budgets](https://us-east-1.console.aws.amazon.com/billing/home#/budgets) →
-  **`apraqa-monthly-dev`** ($30, alerts at 80%/100% actual + 100% forecast to
-  `<alarm-email>`). *(Budgets live in the global Billing console.)*
+**Deferred:**
+- ⏳ ECR **push/pull** full test — local Docker daemon wasn't running. Will confirm at
+  Step 8 (image build) or when Docker Desktop is started.
+
+**Blocked (budget) — needs two one-time admin actions** (the dev group lacks billing
+perms by design; the budget is project-scoped to a shared dev account):
+1. **Attach a project-scoped budgets policy** to the deploy user (requires IAM admin —
+   a dev-group user can't self-grant):
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [{
+       "Sid": "ApraqaBudgetsOnly",
+       "Effect": "Allow",
+       "Action": ["budgets:ViewBudget", "budgets:ModifyBudget"],
+       "Resource": "arn:aws:budgets::<account-id>:budget/apraqa-*"
+     }]
+   }
+   ```
+2. **Activate the `Project` cost-allocation tag:** Billing → *Cost allocation tags* →
+   activate **`Project`** (appears ~24h after tagged resources exist; ~24h more to
+   populate data). The budget filters on `user:Project$apraqa`.
+
+After both, re-run `terraform -chdir=terraform/envs/dev apply` (creates just the budget).
+
+**Where to verify (human — AWS console):**
 - **ECR** →
   [repositories](https://ap-southeast-2.console.aws.amazon.com/ecr/repositories?region=ap-southeast-2)
-  → **`apraqa-app`** (immutable tags, scan-on-push).
+  → **`apraqa-app`** ✅
+- **Billing → Cost allocation tags** →
+  [tags](https://us-east-1.console.aws.amazon.com/billing/home#/preferences/tags) →
+  **`Project`** = *Active*
+- **Billing → Budgets** →
+  [budgets](https://us-east-1.console.aws.amazon.com/billing/home#/budgets) →
+  **`apraqa-monthly-dev`** (after re-apply) — $30, project-scoped, email alerts.
 
-**CLI (once applied):**
+**CLI:**
 ```
-aws budgets describe-budgets --account-id <account-id> \
-  --query 'Budgets[?BudgetName==`apraqa-monthly-dev`]'
-aws ecr describe-repositories --repository-names apraqa-app --region ap-southeast-2
+aws ecr describe-repositories --repository-names apraqa-app --region ap-southeast-2   # ✅
+# after re-apply (resource-scoped view works with the singular call):
+aws budgets describe-budget --account-id <account-id> --budget-name apraqa-monthly-dev
 ```
-
-_Evidence to be filled in after apply._
