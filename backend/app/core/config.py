@@ -71,6 +71,13 @@ class Settings(BaseSettings):
     bedrock_guardrail_version: str = "1"  # published version; never DRAFT in prod
     bedrock_guardrail_region: str = ""  # where TF created it; defaults to aws_region
 
+    # --- Langfuse tracing (§7) — one trace per request, one span per node ---
+    langfuse_enabled: bool = True  # off => no tracing; the agent still runs
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+    langfuse_host: str = "https://cloud.langfuse.com"
+    langfuse_environment: str = "local"  # local | dev | prod — groups traces per env
+
     @model_validator(mode="after")
     def _fill_empty_model_ids(self) -> "Settings":
         # .env may ship these keys empty; fall back to the default rather than "".
