@@ -19,7 +19,7 @@ A running record of what each build step delivered and **where to look to confir
 | 4 | Ingestion pipeline (local) | ✅ ingested (PR open) | — |
 | 5 | LangGraph agent (local) | ✅ verified (PR open) | — |
 | 6 | Eval harness + baseline | ✅ verified (PR open) | [#9](https://github.com/mlstudios-ai/apra-qa/pull/9) |
-| 7 | Bedrock Guardrail | 🔨 infra applied (wiring PR-B) | — |
+| 7 | Bedrock Guardrail | ✅ wired + verified | — |
 | 8 | Langfuse tracing | ⬜ not started | — |
 | 9 | FastAPI + Dockerfile (LWA) | ⬜ not started | — |
 | 10 | Deploy to dev (edge + compute) | ⬜ not started | — |
@@ -80,7 +80,34 @@ present with a VersionId · **lock negative test** (a held lock blocked `terrafo
 
 ---
 
-## Step 7 — Bedrock Guardrail 🔨 (PR-A infra applied)
+## Step 7 — Bedrock Guardrail ✅ (PR-A infra + PR-B wiring)
+
+**Built (PR-B, code):** `core/guardrail.py` calls `bedrock-runtime.apply_guardrail`
+(retrieved passages as grounding source, draft as content, `source=OUTPUT`) and maps the
+response to a `GuardrailVerdict`; the `guardrail` node records grounding/relevance scores +
+action + reason on state. `build_deps` wires the real check gated by **`guardrail_enabled`**
+(default on) + `bedrock_guardrail_id` — off/unconfigured falls back to the no-op stub with a
+**logged warning (never silent)**. Config: `GUARDRAIL_ENABLED`, `BEDROCK_GUARDRAIL_ID`,
+`_VERSION`, `_REGION` (defaults to `AWS_REGION`).
+
+**Verified (live, real guardrail `vqmrkgf24w5r` in `ap-southeast-2`):**
+- **Grounded** APS 110 answer → grounding **1.0** / relevance **1.0**, action NONE → passes. ✅
+- **Ungrounded** answer (fabricated CET1/leverage/LCR figures) → grounding **0.0**, action
+  GUARDRAIL_INTERVENED, reason `ungrounded:grounding` → **blocked → refuse**. ✅ (negative test)
+- Unit: parse/verdict + stub + block-path — **48 tests**, ruff + mypy clean.
+
+**Cost:** recurring cost **starts now** — one `ApplyGuardrail` per *answered* regulatory turn,
+priced per text unit over the full passages (the priciest guardrail feature, §10), scoped to
+generation only. The `guardrail_enabled=false` flag is the brake (no calls when off).
+
+**Where to verify (human):**
+- `scripts/agent.sh "minimum capital adequacy for ADIs?"` with `BEDROCK_GUARDRAIL_ID` set →
+  answered + cited; scores visible on the trace (Step 8).
+- Toggle `GUARDRAIL_ENABLED=false` → startup warning logged; no `ApplyGuardrail` calls.
+
+---
+
+## Step 7 (PR-A) — Bedrock Guardrail infra
 
 **Built (PR-A, Terraform):** `terraform/envs/dev/bedrock.tf` — one `aws_bedrock_guardrail`
 + an immutable published version. Applied to **dev**: `2 added, 0 changed, 0 destroyed`.

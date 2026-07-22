@@ -29,6 +29,20 @@ Each carries an inline `#tfsec:ignore:` at the resource with the same rationale.
 
 ## Other accepted risks
 
+- **Guardrail can be disabled via `guardrail_enabled=false` (cost lever, §10, Step 7).** The
+  flag defaults **on**. When off, the app makes **no `ApplyGuardrail` calls** — grounding
+  then rests on the strict prompt + retrieval threshold + the generate refusal node
+  (model-dependent), **not** the independent contextual-grounding check. This weakens the §2
+  grounding guarantee: a topically-similar-but-unsupported answer could pass. It is **never
+  silent** — disabling logs a startup warning and (Step 8) tags traces `guardrail_disabled`.
+  *Trigger to re-enable:* as soon as demo cost allows; it should be off only as an emergency
+  brake, not a steady state.
+- **Guardrail PII masks `NAME`/`ADDRESS` on input (Step 7).** ANONYMIZE (not block) protects
+  pasted institution detail, but could occasionally mask a name inside a legitimate question.
+  Tunable via the entity list in `bedrock.tf`. *Trigger:* evidence of degraded retrieval from
+  over-masking.
+
+
 - **CI role uses `ReadOnlyAccess` (account-wide read).** The GitHub Actions CI role can
   *read* (never mutate) any resource in the shared dev account — broad, but standard for a
   `terraform plan` role; it excludes all writes and secret VALUES. *Trigger:* tighten to a
