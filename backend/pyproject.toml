@@ -8,10 +8,11 @@ requires-python = ">=3.12,<3.13"
 # Curated to the CLAUDE.md §3 stack: Bedrock only (no OpenAI/Google), FastAPI (no
 # Streamlit), .docx ingestion (no PDF). Lower bounds only; uv.lock pins exact versions.
 dependencies = [
-    # Agent orchestration
-    "langgraph>=0.2",
-    "langchain-core>=0.3",
-    "langchain-aws>=0.2",        # Bedrock chat + embeddings
+    # Agent orchestration — langchain 1.x line (floors reflect what we build+test against;
+    # langfuse v4 also requires the 1.x langchain paths). uv.lock pins the exact versions.
+    "langgraph>=1.0,<2",
+    "langchain-core>=1.0,<2",
+    "langchain-aws>=1.0,<2",     # Bedrock chat + embeddings
     # AWS
     "boto3>=1.34",
     # Vector store (new SDK — not the legacy pinecone-client)
@@ -22,13 +23,17 @@ dependencies = [
     # Schemas + typed settings (no bare os.environ reads — §18)
     "pydantic>=2.7",
     "pydantic-settings>=2.3",
-    # Observability
-    "langfuse>=2.0",
+    # Observability — langfuse v4 (OTel-based). v2's LangChain callback imports the old
+    # langchain 0.x paths and is incompatible with our langchain-core 1.x stack; v4 is the
+    # version aligned with the current ecosystem. Its callback needs the `langchain`
+    # meta-package (below), which v2 would have required too.
+    "langfuse>=4,<5",
     # Ingestion — .docx structure-preserving extraction (§8) + per-document chunking
     "python-docx>=1.1",
-    "langchain-text-splitters>=0.3",
+    "langchain-text-splitters>=1.0,<2",
     # Cost accounting / token counting
     "tiktoken>=0.7",
+    "langchain>=1,<2",
 ]
 
 [project.optional-dependencies]
