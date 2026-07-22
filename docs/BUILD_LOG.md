@@ -19,7 +19,7 @@ A running record of what each build step delivered and **where to look to confir
 | 4 | Ingestion pipeline (local) | ✅ ingested (PR open) | — |
 | 5 | LangGraph agent (local) | ✅ verified (PR open) | — |
 | 6 | Eval harness + baseline | ✅ verified (PR open) | [#9](https://github.com/mlstudios-ai/apra-qa/pull/9) |
-| 7 | Bedrock Guardrail | ⬜ not started | — |
+| 7 | Bedrock Guardrail | 🔨 infra applied (wiring PR-B) | — |
 | 8 | Langfuse tracing | ⬜ not started | — |
 | 9 | FastAPI + Dockerfile (LWA) | ⬜ not started | — |
 | 10 | Deploy to dev (edge + compute) | ⬜ not started | — |
@@ -77,6 +77,38 @@ aws dynamodb describe-table --table-name apraqa-tflock --region ap-southeast-2 \
 **Verified:** versioning Enabled · AES256 · public access fully blocked · state object
 present with a VersionId · **lock negative test** (a held lock blocked `terraform plan`)
 · bootstrap re-plan shows no drift.
+
+---
+
+## Step 7 — Bedrock Guardrail 🔨 (PR-A infra applied)
+
+**Built (PR-A, Terraform):** `terraform/envs/dev/bedrock.tf` — one `aws_bedrock_guardrail`
++ an immutable published version. Applied to **dev**: `2 added, 0 changed, 0 destroyed`.
+Policies: contextual grounding (GROUNDING ≥ 0.7 / RELEVANCE ≥ 0.5), denied topic
+(personalised legal/financial advice), prompt-attack (input HIGH), PII ANONYMIZE on input
+(9 entities). Thresholds are TF vars (`guardrail_grounding_threshold` /
+`_relevance_threshold`), tuned in PR-B.
+
+**Cost:** **$0 to provision** — Guardrails bill only per `ApplyGuardrail` call, and nothing
+calls it until the PR-B wiring. The recurring per-request cost begins in PR-B (scoped to
+generation only, §10) and is pinned in the cost model there.
+
+**Where to verify (human — AWS console):**
+- **Bedrock → Guardrails** (region `ap-southeast-2`) → `apraqa-guardrail`, **Version 1** —
+  shows the grounding thresholds, the denied topic, prompt-attack filter, and PII entities.
+
+**CLI:**
+```
+scripts/tf.sh dev output guardrail_id        # -> the guardrail id (feeds app config PR-B)
+scripts/tf.sh dev output guardrail_version   # -> 1
+aws bedrock get-guardrail --guardrail-identifier "$(scripts/tf.sh dev output -raw guardrail_id)" \
+  --guardrail-version 1 --region ap-southeast-2 --query 'name'   # -> "apraqa-guardrail"
+```
+
+**Reverse (infra):** guardrail is stateless — `destroy` via TF revert cleanly. **Pending
+(PR-B):** `core/guardrail.py` invocation, the `guardrail_enabled` cost flag (default on,
+never silently off), grounding/relevance scores on state, threshold tuning recorded in
+`MODEL_CARD.md`, and the **ungrounded-draft negative test** (blocked → refuse).
 
 ---
 
