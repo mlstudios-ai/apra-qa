@@ -1,0 +1,92 @@
+"""Individual node behaviour (pure where possible; LLM/index via fakes)."""
+
+from types import SimpleNamespace
+
+from langchain_core.messages import AIMessage, HumanMessage
+
+from app.agent.nodes.agent import agent_node
+from app.agent.nodes.cite import build_citations, cite_node
+from app.agent.nodes.converse import converse_node
+from app.agent.nodes.generate import generate_node
+from app.agent.nodes.guardrail import guardrail_node
+from app.agent.nodes.refuse import refuse_node
+from app.agent.nodes.reorder import reorder_node
+from app.models.retrieval import RetrievedChunk
+
+
+class _FakeChat:
+    def __init__(self, message: AIMessage) -> None:
+        self._message = message
+
+    def invoke(self, messages: object) -> AIMessage:
+        return self._message
+
+
+def _chunk(doc: str, idx: int, std: str | None = None, text: str = "t") -> RetrievedChunk:
+    return RetrievedChunk(
+        id=f"{doc}#{idx}", score=0.7, doc_id=doc, chunk_index=idx, text=text, standard_id=std
+    )
+
+
+def test_agent_node_appends_message_and_records_query() -> None:
+    deps = SimpleNamespace(fast_llm=_FakeChat(AIMessage(content="hi")))
+    out = agent_node({"messages": [HumanMessage(content="hello there")]}, deps)
+    assert out["query"] == "hello there"
+    assert out["messages"][0].content == "hi"
+
+
+def test_converse_node_returns_general_reply() -> None:
+    out = converse_node({"messages": [AIMessage(content="I help with APRA standards.")]}, None)
+    assert out == {"answer": "I help with APRA standards.", "path": "general"}
+
+
+def test_reorder_groups_by_doc_and_orders_by_chunk_index() -> None:
+    # Deliberately out of order and interleaved across two documents.
+    retrieved = [
+        _chunk("A", 3, "APS 110", "third"),
+        _chunk("B", 0, "CPS 220", "b-zero"),
+        _chunk("A", 1, "APS 110", "first"),
+    ]
+    context = reorder_node({"retrieved": retrieved}, None)["context"]
+    a_block = context.split("[CPS 220]")[0]
+    assert "[APS 110]" in a_block
+    assert a_block.index("first") < a_block.index("third")  # chunk order restored
+
+
+def test_generate_node_drafts_from_context() -> None:
+    deps = SimpleNamespace(reasoning_llm=_FakeChat(AIMessage(content="  APS 110 requires ...  ")))
+    out = generate_node({"context": "ctx", "query": "q"}, deps)
+    assert out["draft"] == "APS 110 requires ..."
+
+
+def test_guardrail_node_applies_injected_check() -> None:
+    deps = SimpleNamespace(guardrail=lambda draft, chunks: False)
+    assert guardrail_node({"draft": "x", "retrieved": []}, deps) == {"grounded": False}
+
+
+def test_build_citations_one_per_doc_with_sorted_indexes() -> None:
+    cites = build_citations(
+        [_chunk("A", 3, "APS 110"), _chunk("A", 1, "APS 110"), _chunk("B", 0, "CPS 220")]
+    )
+    by_doc = {c.doc_id: c for c in cites}
+    assert by_doc["A"].standard_id == "APS 110"
+    assert by_doc["A"].chunk_indexes == [1, 3]
+    assert by_doc["A"].label() == "APS 110 (#1, #3)"
+
+
+def test_cite_node_sets_answered_path() -> None:
+    out = cite_node({"draft": "answer", "retrieved": [_chunk("A", 0, "APS 110")]}, None)
+    assert out["path"] == "answered"
+    assert out["answer"] == "answer"
+    assert out["citations"][0].standard_id == "APS 110"
+
+
+def test_refuse_node_distinguishes_no_context_from_guardrail_block() -> None:
+    deps = SimpleNamespace(
+        settings=SimpleNamespace(refusal_string="I don't have the information to answer this.")
+    )
+    no_ctx = refuse_node({}, deps)
+    assert no_ctx["path"] == "refused"
+    assert no_ctx["answer"] == "I don't have the information to answer this."
+    blocked = refuse_node({"grounded": False}, deps)
+    assert blocked["path"] == "guardrail_blocked"

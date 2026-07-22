@@ -129,3 +129,57 @@ APS nnn …" head), `source_file`, `content_hash`, and `ingested_at`.
 **Rejected:** LangChain `DirectoryLoader` over the whole corpus (concatenates → cross-doc
 chunks); a local manifest file for skip state (not portable, loseable). **Why:** the
 per-document guarantee and Pinecone-resident hash are the correctness + idempotency spine.
+
+## Agent: tool-calling LangGraph, typed state, injected deps — Step 5
+
+```mermaid
+graph TD
+    START([start]) --> agent
+    agent -. general or out-of-scope .-> converse
+    agent -. regulatory, tool call .-> retrieve
+    retrieve -. corpus silent, low score .-> refuse
+    retrieve -. relevant context .-> reorder
+    reorder --> generate
+    generate -. model refused .-> refuse
+    generate -. drafted answer .-> guardrail
+    guardrail -. ungrounded, blocked .-> refuse
+    guardrail -. grounded .-> cite
+    converse --> DONE([end])
+    cite --> DONE
+    refuse --> DONE
+```
+
+**Chosen:** a tool-calling graph (§6), not a fixed classifier. The cheap FAST model owns
+one tool (`search_regulations`) and decides per turn: general → `converse`; regulatory →
+`retrieve → reorder → generate → guardrail → cite`, with a first-class `refuse` path.
+- **Typed state** (`state.py`, a TypedDict of named fields) carries query, retrieved +
+  reordered context, draft, citations, guardrail verdict, answer, and a `path` tag.
+- **Nodes are pure functions of (state, deps)** — one file per node — with I/O
+  collaborators injected via `AgentDeps`, so the whole graph is unit-tested with fakes
+  (no real Bedrock/Pinecone) alongside the live verification.
+- **Refusal is prefix-detected, not exact-match.** The strict prompt asks the model to
+  answer with the refusal string exactly, but models append an explanation; matching by
+  prefix routes those to `refuse` (clean fixed string, no citations) instead of leaking a
+  spurious "answered" with citations. *(This was a real bug the live run caught.)*
+- **Two refusal triggers:** retrieval below the score threshold (corpus silent), or the
+  guardrail blocking an ungrounded draft (stubbed pass-through until Step 7).
+- **Recursion limit 8** on invoke — a runaway loop is the largest single cost risk (§13).
+- **MemorySaver checkpointer** locally; the DynamoDB checkpointer is wired at deploy.
+
+**Two refusal styles, by design:**
+- **Strict, single-shot** — a *regulatory* question the corpus can't answer takes the
+  `refuse` path (low retrieval score, or the model emits the refusal string). Answer is the
+  exact fixed string `I don't have the information to answer this.` This is what the eval
+  set (`test.csv`) labels.
+- **Gentle, conversational** — an *out-of-scope* question (another country's regulation, a
+  different subject, nonsense) is declined by the `agent`/`converse` path: it does NOT
+  answer from parametric knowledge; it politely says it specialises in Australian APRA
+  standards and invites an APRA question. (Earlier the agent happily gave UK company-
+  registration steps — tightened via the system prompt.)
+
+For eval interpretation (Step 6): out-of-scope questions produce a *gentle decline*, not
+the literal refusal string, so the refusal metric scores "declined vs answered from
+knowledge," not exact-string match.
+
+**Rejected:** a hardcoded regex router (§6 wants a model-driven tool decision); putting
+routing logic inside node bodies (§6 wants tested edge functions).
