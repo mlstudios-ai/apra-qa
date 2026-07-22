@@ -16,7 +16,7 @@ A running record of what each build step delivered and **where to look to confir
 | 1 | Terraform remote-state backend | ✅ merged | [#2](https://github.com/mlstudios-ai/apra-qa/pull/2) |
 | 2 | Budget + ECR + provisioning role | ✅ applied (PR open) | [#3](https://github.com/mlstudios-ai/apra-qa/pull/3) |
 | 3 | CI pipeline + OIDC | ✅ applied (PR open) | [#4](https://github.com/mlstudios-ai/apra-qa/pull/4) |
-| 4 | Ingestion pipeline (local) | ⬜ not started | — |
+| 4 | Ingestion pipeline (local) | ✅ ingested (PR open) | — |
 | 5 | LangGraph agent (local) | ⬜ not started | — |
 | 6 | Eval harness + baseline | ⬜ not started | — |
 | 7 | Bedrock Guardrail | ⬜ not started | — |
@@ -77,6 +77,34 @@ aws dynamodb describe-table --table-name apraqa-tflock --region ap-southeast-2 \
 **Verified:** versioning Enabled · AES256 · public access fully blocked · state object
 present with a VersionId · **lock negative test** (a held lock blocked `terraform plan`)
 · bootstrap re-plan shows no drift.
+
+---
+
+## Step 4 — Ingestion pipeline (local) ✅
+
+**Built:** `.docx` → per-document chunk (2048/400) → Cohere/Bedrock embed → Pinecone upsert,
+with a content-hash skip and versioned namespace. Typed config in `core/config.py`; CLI at
+`scripts/ingest.sh`. Chunk metadata carries the **real chunk text** (fixes the notebook's
+placeholder) + `doc_id` + `chunk_index` + `standard_id` + title.
+
+**Verified (live):**
+- Ingested **91 standards → 2,430 chunks** into Pinecone namespace `v1` (1024-dim). ✅
+- **Retrieval quality:** `"capital adequacy … for ADIs"` → top-5 all **APS 110**;
+  `"board responsibility for risk management framework"` → **CPS 220 / CPS 510** —
+  each match carries real text + `standard_id` + title + `chunk_index`. ✅
+- **No-op re-run** (the idempotency property): a second `ingest` reports
+  `docs=91 ingested=0 skipped=91` — content-hash skip works. ✅
+- Unit: **16 tests, 95% coverage** — including no-cross-document-contamination and the
+  content-hash skip.
+
+**Where to verify (human):**
+- **Pinecone console** → index `apraqa` → namespace `v1` → **2,430 vectors, dim 1024**.
+- CLI: `scripts/ingest.sh search "<query>"` returns the expected standard; run
+  `scripts/ingest.sh ingest` again → `skipped=91` (no-op).
+
+**Notes:** the corpus (`dataset/standards/`, 91 `.docx`) and `.env` are **gitignored** —
+never committed. Content-hash state lives in Pinecone (chunk-0 metadata), so the no-op
+survives with no local manifest. Bedrock model access is no longer request-gated.
 
 ---
 

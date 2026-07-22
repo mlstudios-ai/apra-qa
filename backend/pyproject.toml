@@ -24,8 +24,9 @@ dependencies = [
     "pydantic-settings>=2.3",
     # Observability
     "langfuse>=2.0",
-    # Ingestion — .docx structure-preserving extraction (§8)
+    # Ingestion — .docx structure-preserving extraction (§8) + per-document chunking
     "python-docx>=1.1",
+    "langchain-text-splitters>=0.3",
     # Cost accounting / token counting
     "tiktoken>=0.7",
 ]
@@ -52,6 +53,11 @@ line-length = 100
 [tool.mypy]
 python_version = "3.12"
 strict = true
+
+# Third-party libs without type stubs — treat as untyped rather than erroring.
+[[tool.mypy.overrides]]
+module = ["docx.*", "boto3.*", "botocore.*", "pinecone.*", "langchain_text_splitters.*"]
+ignore_missing_imports = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["app"]
