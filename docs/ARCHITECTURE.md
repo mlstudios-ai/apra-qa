@@ -269,3 +269,31 @@ runtime flag the only lever that matters); PII *block* instead of mask (would ha
 turns that paste institution detail). **Deferred to PR-B:** the `core/guardrail.py`
 invocation, the `guardrail_enabled` flag, state fields for grounding/relevance scores, the
 threshold tuning + `MODEL_CARD` record, and the ungrounded-draft negative test.
+
+## Langfuse tracing: v4 (OTel), callback per invocation, flush in finally — Step 8
+
+**Chosen:** langfuse **v4** with the LangChain `CallbackHandler` passed on every graph
+invocation (`core/tracing.py::traced_invoke`) → one trace per request, one span per node,
+tokens/latency/cost captured automatically. `propagate_attributes` sets `session_id` /
+`user_id` / `trace_name`; the run's outcome (path, guardrail scores, retrieved chunk ids)
+goes on trace **metadata**, and a `correlation_id` is logged with the `trace_id` so one
+request is traceable across Langfuse, logs, and the audit record (§7, §16).
+**Rejected:** langfuse **v2** — its callback imports the old `langchain` 0.x paths and is
+incompatible with our `langchain-core` 1.x stack; downgrading the whole langchain/langgraph
+stack to 0.x (already built and tested on 1.x) was far more disruptive than adopting v4. The
+initial instinct was v2 (simpler, matches §7's description); the evidence flipped it.
+**Notes:**
+- **Flush in a `finally` on every request** — the SDK batches asynchronously and Lambda
+  freezes on return, so buffered events are lost otherwise (§7). Verified locally; the
+  **cold-start** flush must be re-verified at deploy (Step 10) — it fails silently.
+- **Tags vs metadata:** v4 sets trace *tags* only at trace creation (via
+  `propagate_attributes`, before the path is known post-run), so path/scores/chunk-ids are
+  recorded as trace **metadata** (equally filterable) rather than tags. Behaviour
+  distribution stays queryable.
+- **`langfuse_enabled` flag (default on):** off ⇒ the graph runs untraced but still returns
+  a `correlation_id`, so logs/audit are consistent whether tracing is on or off.
+- **Prompts stay in the repo** (§7) — not moved into Langfuse; deployed code and prompt
+  version must not diverge.
+- **Deferred:** the Langfuse keys → Secrets Manager (TF) and the cold-start flush check land
+  with the deploy (Step 10); writing eval scores back onto traces (Datasets/Scores, §7) is a
+  later enhancement.

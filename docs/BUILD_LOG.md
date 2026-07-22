@@ -20,7 +20,7 @@ A running record of what each build step delivered and **where to look to confir
 | 5 | LangGraph agent (local) | ✅ verified (PR open) | — |
 | 6 | Eval harness + baseline | ✅ verified (PR open) | [#9](https://github.com/mlstudios-ai/apra-qa/pull/9) |
 | 7 | Bedrock Guardrail | ✅ wired + verified | — |
-| 8 | Langfuse tracing | ⬜ not started | — |
+| 8 | Langfuse tracing | ✅ wired + verified (local) | — |
 | 9 | FastAPI + Dockerfile (LWA) | ⬜ not started | — |
 | 10 | Deploy to dev (edge + compute) | ⬜ not started | — |
 | 11 | Cognito + session + quotas + cap | ⬜ not started | — |
@@ -77,6 +77,35 @@ aws dynamodb describe-table --table-name apraqa-tflock --region ap-southeast-2 \
 **Verified:** versioning Enabled · AES256 · public access fully blocked · state object
 present with a VersionId · **lock negative test** (a held lock blocked `terraform plan`)
 · bootstrap re-plan shows no drift.
+
+---
+
+## Step 8 — Langfuse tracing ✅ (local)
+
+**Built:** `core/tracing.py::traced_invoke` wraps the graph invocation with the langfuse v4
+LangChain `CallbackHandler` → one trace per request, one span per node. `propagate_attributes`
+sets session/user/trace-name; the outcome (path, guardrail scores, retrieved chunk ids) is
+attached as trace metadata; a `correlation_id` is logged with the `trace_id` (§7 log↔trace
+linkage). `flush()` runs in a `finally` (the Lambda gotcha). Wired into the agent CLI
+(`app.agent.cli`), so `scripts/agent.sh` produces a trace. `langfuse_enabled` (default on)
+is the off-switch. **Dep decision:** langfuse **v4** (v2's callback is incompatible with our
+langchain-core 1.x) — see `ARCHITECTURE.md`.
+
+**Verified (live, Langfuse Cloud):** one in-corpus question produced a trace `apra-agent`
+with **14 spans** (every node + the `ChatBedrockConverse` LLM spans with tokens/latency +
+the `agent-run` root), session_id/user_id set, and metadata carrying `correlation_id`,
+`path=answered`, `guardrail_action`, and the 12 `retrieved_chunk_ids`. Trace fetched back via
+the Langfuse API to confirm it landed (flush works). Unit: **51 tests** (tracing_enabled +
+outcome_metadata), ruff + mypy clean.
+
+**Where to verify (human):**
+- Set `LANGFUSE_*` in `.env`, then `scripts/agent.sh "minimum capital adequacy for ADIs?"` →
+  prints `[correlation: …]`; open **Langfuse Cloud → Traces**, filter session, see one span
+  per node with tokens + the metadata above.
+- Toggle `LANGFUSE_ENABLED=false` → the agent runs untraced (no trace created).
+
+**Deferred to Step 10 (deploy):** Langfuse keys → Secrets Manager (TF), and **verifying the
+flush under a real cold start** (fails silently otherwise, §7).
 
 ---
 
