@@ -129,3 +129,31 @@ APS nnn …" head), `source_file`, `content_hash`, and `ingested_at`.
 **Rejected:** LangChain `DirectoryLoader` over the whole corpus (concatenates → cross-doc
 chunks); a local manifest file for skip state (not portable, loseable). **Why:** the
 per-document guarantee and Pinecone-resident hash are the correctness + idempotency spine.
+
+## Agent: tool-calling LangGraph, typed state, injected deps — Step 5
+
+**Chosen:** a tool-calling graph (§6), not a fixed classifier. The cheap FAST model owns
+one tool (`search_regulations`) and decides per turn: general → `converse`; regulatory →
+`retrieve → reorder → generate → guardrail → cite`, with a first-class `refuse` path.
+- **Typed state** (`state.py`, a TypedDict of named fields) carries query, retrieved +
+  reordered context, draft, citations, guardrail verdict, answer, and a `path` tag.
+- **Nodes are pure functions of (state, deps)** — one file per node — with I/O
+  collaborators injected via `AgentDeps`, so the whole graph is unit-tested with fakes
+  (no real Bedrock/Pinecone) alongside the live verification.
+- **Refusal is prefix-detected, not exact-match.** The strict prompt asks the model to
+  answer with the refusal string exactly, but models append an explanation; matching by
+  prefix routes those to `refuse` (clean fixed string, no citations) instead of leaking a
+  spurious "answered" with citations. *(This was a real bug the live run caught.)*
+- **Two refusal triggers:** retrieval below the score threshold (corpus silent), or the
+  guardrail blocking an ungrounded draft (stubbed pass-through until Step 7).
+- **Recursion limit 8** on invoke — a runaway loop is the largest single cost risk (§13).
+- **MemorySaver checkpointer** locally; the DynamoDB checkpointer is wired at deploy.
+
+**Boundary nuance:** *general non-regulatory* turns (a greeting, "how do I register at
+Companies House") are answered by `converse` per §2 — they do **not** take the `refuse`
+path, which is reserved for *regulatory* questions the corpus can't answer. This matters
+for eval interpretation (Step 6): a non-regulatory question yields a conversational
+decline, not the exact refusal string.
+
+**Rejected:** a hardcoded regex router (§6 wants a model-driven tool decision); putting
+routing logic inside node bodies (§6 wants tested edge functions).

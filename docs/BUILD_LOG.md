@@ -17,7 +17,7 @@ A running record of what each build step delivered and **where to look to confir
 | 2 | Budget + ECR + provisioning role | ✅ applied (PR open) | [#3](https://github.com/mlstudios-ai/apra-qa/pull/3) |
 | 3 | CI pipeline + OIDC | ✅ applied (PR open) | [#4](https://github.com/mlstudios-ai/apra-qa/pull/4) |
 | 4 | Ingestion pipeline (local) | ✅ ingested (PR open) | — |
-| 5 | LangGraph agent (local) | ⬜ not started | — |
+| 5 | LangGraph agent (local) | ✅ verified (PR open) | — |
 | 6 | Eval harness + baseline | ⬜ not started | — |
 | 7 | Bedrock Guardrail | ⬜ not started | — |
 | 8 | Langfuse tracing | ⬜ not started | — |
@@ -77,6 +77,37 @@ aws dynamodb describe-table --table-name apraqa-tflock --region ap-southeast-2 \
 **Verified:** versioning Enabled · AES256 · public access fully blocked · state object
 present with a VersionId · **lock negative test** (a held lock blocked `terraform plan`)
 · bootstrap re-plan shows no drift.
+
+---
+
+## Step 5 — LangGraph agent (local) ✅
+
+**Built:** the tool-calling agent (§6) — `agent` (converse + `search_regulations`) →
+`retrieve → reorder → generate → guardrail → cite`, with the `refuse` path. Typed state,
+one-file-per-node pure functions, injected deps, recursion limit 8, MemorySaver locally.
+Prompts are versioned files in `app/agent/prompts/`. Guardrail is a stub until Step 7.
+
+**Verified (live, real Bedrock Haiku + Pinecone):**
+- **General turn** ("what can you help with?") → `path: general` — converses, **no
+  retrieval, no citation**. ✅
+- **In-corpus regulatory** ("minimum capital adequacy for ADIs?") → `path: answered` —
+  grounded answer **citing APS 110 ¶24/25/33** with the actual ratios (CET1 4.5% / Tier 1
+  6.0% / Total 8.0%), plus the citations payload. ✅
+- **Out-of-corpus regulatory** (APRA crypto-custody) → `path: refused`, the **exact
+  refusal string**, no citations. ✅ (the core safety property)
+- **Recursion limit** trips at a low cap (unit test). ✅
+- Unit: **37 tests, 94% coverage** — all five graph paths + per-node behaviour.
+
+**Live run caught a real bug:** the model refuses but appends an explanation, so the
+original exact-match refusal check leaked an `answered` + spurious citations. Fixed to
+**prefix-match**; regression test added.
+
+**Boundary note:** non-regulatory questions (Companies House, "US Fed CCAR", nonsense) go
+to `converse`, not `refuse` — correct per §2, but means the `test.csv` Q53/Q66 rows yield
+a conversational decline, not the literal refusal string. Reconciled at Step 6 (eval).
+
+**Where to verify (human):** `scripts/agent.sh "<question>"` — see the `[path: …]` tag,
+answer, and citations. Config: models in `.env` (`us.anthropic.claude-haiku-4-5-…`).
 
 ---
 
