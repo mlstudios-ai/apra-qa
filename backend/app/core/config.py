@@ -45,6 +45,11 @@ class Settings(BaseSettings):
     pinecone_index_name: str = "apraqa-standards"
     pinecone_namespace: str = "v1"
     pinecone_cloud: str = "aws"
+    # NOT ap-southeast-2 on purpose: Pinecone serverless offers only us-east-1 / us-west-2 /
+    # eu-west-1 on AWS — no Sydney region exists. The single query costs ~0.44s (measured)
+    # and the corpus is public APRA standards (no residency concern; user questions +
+    # answers stay in-country via Bedrock ap-southeast-2). us-west-2 would trim ~0.1s but
+    # needs a re-ingest — not worth it. See docs/ARCHITECTURE.md + ACCEPTED_RISKS.md.
     pinecone_region: str = "us-east-1"
 
     # --- Ingestion / retrieval ---
