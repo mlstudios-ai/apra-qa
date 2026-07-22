@@ -68,10 +68,17 @@ jobs:
       - name: terraform fmt
         run: terraform fmt -check -recursive terraform/
 
+      # Pinned binary, not the tfsec-action: the action resolves the "latest release"
+      # via an unauthenticated GitHub API call that is rate-limited and flaky
+      # (jq "Cannot iterate over null"). Pinned = deterministic, and matches local.
       - name: tfsec
-        uses: aquasecurity/tfsec-action@v1.0.3
-        with:
-          working_directory: terraform/
+        env:
+          TFSEC_VERSION: v1.28.14
+        run: |
+          curl -sSLf -o /tmp/tfsec \
+            "https://github.com/aquasecurity/tfsec/releases/download/${TFSEC_VERSION}/tfsec-linux-amd64"
+          chmod +x /tmp/tfsec
+          /tmp/tfsec terraform/ --no-color
 
       # OIDC — no stored AWS keys. Read-only CI role (plan, never apply).
       - name: Configure AWS credentials (OIDC)
