@@ -16,6 +16,8 @@ htmlcov/
 *.egg-info/
 dist/
 build/
+# uv.lock IS committed for reproducible installs — override the global ~/.gitignore_global *.lock
+!uv.lock
 
 # --- Node / Next.js ---
 node_modules/
