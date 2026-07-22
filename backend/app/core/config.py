@@ -7,10 +7,15 @@ deployed Lambda supplies values from Secrets Manager / Terraform-set env without
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # backend/app/core/config.py -> repo root is three parents up from the package dir.
 _REPO_ROOT = Path(__file__).resolve().parents[3]
+
+# Cheapest coherent setup (see docs): Haiku 4.5 for both routing and synthesis. Bump the
+# reasoning model to Sonnet 5 only if the eval gate (Step 6) shows synthesis is too weak.
+_DEFAULT_MODEL = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
 
 
 class Settings(BaseSettings):
@@ -44,6 +49,27 @@ class Settings(BaseSettings):
     retrieval_top_k: int = 12
     embed_batch_size: int = 90  # cohere Bedrock caps texts per request
     upsert_batch_size: int = 100
+
+    # --- Agent / generation (Bedrock Claude) ---
+    # Newer Claude on Bedrock invokes via a cross-region inference profile (us.anthropic.*).
+    bedrock_model_id_fast: str = _DEFAULT_MODEL  # routing / tool decision (cheap)
+    bedrock_model_id_reasoning: str = _DEFAULT_MODEL  # strict grounded synthesis
+    generation_temperature: float = 0.0  # deterministic answers
+    generation_max_tokens: int = 1024
+    # Below this top retrieval score, treat the corpus as silent and refuse. In-corpus
+    # queries score ~0.6-0.76; out-of-corpus ~0.2-0.38 (observed at Step 4).
+    retrieval_score_threshold: float = 0.45
+    recursion_limit: int = 8  # hard cap — a runaway loop is the largest cost risk (§13)
+    refusal_string: str = "I don't have the information to answer this."
+
+    @model_validator(mode="after")
+    def _fill_empty_model_ids(self) -> "Settings":
+        # .env may ship these keys empty; fall back to the default rather than "".
+        if not self.bedrock_model_id_fast:
+            self.bedrock_model_id_fast = _DEFAULT_MODEL
+        if not self.bedrock_model_id_reasoning:
+            self.bedrock_model_id_reasoning = _DEFAULT_MODEL
+        return self
 
 
 @lru_cache
