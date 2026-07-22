@@ -35,8 +35,20 @@ normally.
 
 - **Retrieval score threshold:** 0.45 — below this the corpus is treated as silent and the
   request is refused (in-corpus queries score ~0.6–0.76, out-of-corpus ~0.2–0.38).
-- **Bedrock contextual-grounding thresholds:** _pending Step 7_ (guardrail is a pass-through
-  stub until then; thresholds + rationale recorded here when tuned).
+- **Bedrock contextual-grounding thresholds (Step 7):** **GROUNDING ≥ 0.7, RELEVANCE ≥ 0.5**
+  (`apraqa-guardrail`, `ap-southeast-2`). The check runs on the drafted answer with the
+  retrieved passages as the grounding source; a score below threshold intervenes → the
+  request routes to `refuse` (`guardrail_blocked`). **Independent of the generate model** —
+  it verifies grounding regardless of whether the prompt was obeyed (§10). *Live evidence:*
+  a correctly-grounded APS 110 answer scored grounding **1.0** / relevance **1.0** (passed);
+  a fabricated answer (invented CET1 / leverage / LCR figures) scored grounding **0.0** and
+  was **blocked**. Thresholds chosen high enough to catch fabrication, low enough to pass
+  heavy paraphrase; revisit in the Step-15 tuning pass if the guardrail block-rate rises.
+- **Guardrail cost + kill-switch:** contextual grounding is the priciest guardrail feature
+  (§10) — priced per text unit over the full passages, on every *answered* regulatory turn.
+  It runs on **generation only** (not input). The `guardrail_enabled` flag (default on) is
+  the cost brake: off ⇒ no `ApplyGuardrail` calls (logged, never silent) — see
+  `ACCEPTED_RISKS.md`.
 
 ## Evaluation results (baseline)
 
