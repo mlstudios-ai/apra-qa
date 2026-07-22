@@ -104,3 +104,28 @@ keep newest 20 tagged).
 **Why:** Images are deployed by digest and never by `latest`; immutable tags enforce
 that. Lifecycle policy bounds storage cost. `prevent_destroy` keeps images across code
 rollbacks.
+
+## Ingestion: per-document chunking, deterministic ids, content-hash skip — Step 4
+
+**Chosen:** Each `.docx` is extracted and chunked **individually** (RecursiveCharacter,
+2048/400) before embedding — never concatenate the corpus (§8, a correctness requirement:
+a cross-document chunk fabricates a relationship between two unrelated standards). Chunk
+metadata carries the **real chunk text** (the notebook stored a placeholder), `doc_id`,
+`chunk_index`, best-effort `standard_id` + `title` (parsed from the "Prudential Standard
+APS nnn …" head), `source_file`, `content_hash`, and `ingested_at`.
+- **Deterministic chunk ids** `<doc_id>#<index>` so re-ingesting a document overwrites its
+  own chunks rather than duplicating; stale chunks are cleared by id-prefix delete (Pinecone
+  serverless has no delete-by-filter).
+- **Unchanged-document skip:** a doc's `content_hash` is stored in its chunk-0 metadata;
+  on re-run, matching hash → skip. State lives in Pinecone, so an unchanged re-run is a
+  true no-op with no local manifest to lose.
+- **Versioned namespace** (`v1`): rollback of a bad ingest = point retrieval at the prior
+  namespace; never `deleteAll` the live one.
+- **Embeddings:** cohere.embed-english-v3 (1024-dim) via Bedrock, with the correct
+  `input_type` (`search_document` for chunks, `search_query` for queries).
+- **Testability:** the pipeline takes I/O collaborators via `IngestDeps`, so orchestration
+  (skip, batching, record-building) is unit-tested with a FakeIndex — no real Bedrock/Pinecone.
+
+**Rejected:** LangChain `DirectoryLoader` over the whole corpus (concatenates → cross-doc
+chunks); a local manifest file for skip state (not portable, loseable). **Why:** the
+per-document guarantee and Pinecone-resident hash are the correctness + idempotency spine.
