@@ -71,6 +71,31 @@ cost-safety control can't be silently disarmed by a missed confirmation. The SNS
 for operational CloudWatch alarms comes in Step 13 (§16). Required-no-default email
 means a fork never emails the owner.
 
+## IAM identity model: provisioning vs runtime, assume-role — Step 2
+
+**Chosen:** separate identities for *provisioning* infra vs *running* the app, with
+humans holding no elevated standing privilege.
+- **`<prefix>-deployer`** (provisioning role): `PowerUserAccess` + a scoped IAM-management
+  policy (create `<prefix>-*` roles/policies + the GitHub OIDC provider). The dev user
+  (`aiengineer`) holds only `sts:AssumeRole` on it; Terraform's provider assumes it.
+  Bootstrapped once by an admin (`scripts/bootstrap-deployer-role.sh`) — a deliberate
+  exception, like the state backend, since you can't provision the permissions you need
+  to provision.
+- **`<prefix>-ci-deploy`** (provisioning role, Step 3): assumed by GitHub Actions via
+  OIDC, scoped to what `deploy.yml` does.
+- **`<prefix>-api` / `<prefix>-ingestion`** (runtime roles, Step 10): least-privilege to
+  exactly the resources the running Lambdas touch (Bedrock, DynamoDB, S3, Secrets). Zero
+  deploy power. Created in code by the deployer.
+
+**Rejected:** a "super dev" group with broad *standing* permissions on the user; using
+one identity for both deploy and runtime.
+**Why:** least *standing* privilege (temporary creds via assume-role, smaller attack
+surface, auditable); and never letting the running app carry deploy power or the deploy
+identity carry app power. The role is named `-deployer` (not `-terraform-deployer`) so
+it's reusable across IaC tools. Name derives from `var.name_prefix` for portability.
+**Hardening deferred:** MFA/ExternalId condition on the trust policy (omitted to keep
+frequent local Terraform runs frictionless in a dev account) — noted in `scripts/iam/`.
+
 ## Container registry: ECR, immutable tags + lifecycle policy — Step 2
 
 **Chosen:** One ECR repo (`apraqa-app`) for the shared image; `IMMUTABLE` tags,

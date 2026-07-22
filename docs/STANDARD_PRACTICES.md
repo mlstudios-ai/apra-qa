@@ -63,6 +63,21 @@ not an autocomplete.
   a secrets manager, fetched at runtime — never in env vars or CI.
 - **No long-lived cloud credentials in CI.** Authenticate via OIDC with a role scoped to
   what it deploys. Flag any IAM policy broader than strictly necessary.
+- **Separate provisioning identity from runtime identity — never the same.** The thing
+  that *builds* infra (a `deployer` role) must not be the thing the *running app* uses (a
+  least-privilege execution role), and vice-versa. *Why: the app should never carry deploy
+  power, and a deploy identity should never carry the app's data access. Conflating them
+  turns any app compromise into full infra compromise.*
+- **Humans assume roles; they don't hold standing power.** Least *standing* privilege: a
+  human/CI identity holds little more than `sts:AssumeRole`; the actual permissions live on
+  a role that's assumed for temporary credentials. Prefer this (or SSO permission sets) over
+  a broad group attached to a user. *Why: temporary, auditable, revocable, smaller attack
+  surface.* Name the provisioning role tool-agnostically (`deployer`, not
+  `terraform-deployer`) so it's reusable across IaC tools.
+- **Provisioning permissions are a bootstrap exception.** You can't provision the very
+  permissions you need to provision — an admin creates the deployer role once (script +
+  committed policy templates), like the state backend. Everything downstream (runtime roles,
+  CI role) is then created *in code* by that role.
 - **Verify `.gitignore` before the first push**, and confirm the secret file is actually
   ignored (`git check-ignore`). Scan the tree (incl. notebook output cells) for secrets.
 - **Least privilege and encryption everywhere** — at rest and in transit.

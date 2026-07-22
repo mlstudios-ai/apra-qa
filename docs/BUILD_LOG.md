@@ -14,7 +14,7 @@ A running record of what each build step delivered and **where to look to confir
 |---|---|---|---|
 | 0 | Repo hygiene | ✅ merged | [#1](https://github.com/mlstudios-ai/apra-qa/pull/1) |
 | 1 | Terraform remote-state backend | ✅ merged | [#2](https://github.com/mlstudios-ai/apra-qa/pull/2) |
-| 2 | Budget + ECR + dev provider | 🔨 ECR applied; budget blocked on admin IAM + cost-tag activation | — |
+| 2 | Budget + ECR + provisioning role | 🔨 ECR applied; needs admin to bootstrap the deployer role, then budget | — |
 | 3 | CI pipeline + OIDC | ⬜ not started | — |
 | 4 | Ingestion pipeline (local) | ⬜ not started | — |
 | 5 | LangGraph agent (local) | ⬜ not started | — |
@@ -91,26 +91,33 @@ present with a VersionId · **lock negative test** (a held lock blocked `terrafo
 - ⏳ ECR **push/pull** full test — local Docker daemon wasn't running. Will confirm at
   Step 8 (image build) or when Docker Desktop is started.
 
-**Blocked (budget) — needs two one-time admin actions** (the dev group lacks billing
-perms by design; the budget is project-scoped to a shared dev account):
-1. **Attach a project-scoped budgets policy** to the deploy user (requires IAM admin —
-   a dev-group user can't self-grant):
-   ```json
-   {
-     "Version": "2012-10-17",
-     "Statement": [{
-       "Sid": "ApraqaBudgetsOnly",
-       "Effect": "Allow",
-       "Action": ["budgets:ViewBudget", "budgets:ModifyBudget"],
-       "Resource": "arn:aws:budgets::<account-id>:budget/apraqa-*"
-     }]
-   }
-   ```
-2. **Activate the `Project` cost-allocation tag:** Billing → *Cost allocation tags* →
-   activate **`Project`** (appears ~24h after tagged resources exist; ~24h more to
-   populate data). The budget filters on `user:Project$apraqa`.
+**Blocked (budget) — needs the provisioning-role bootstrap, then re-apply.** Rather than
+grant the dev user piecemeal billing perms, we established the standard identity model
+(see `scripts/iam/README.md`, `ARCHITECTURE.md`). One-time admin action unblocks the
+budget *and* every later step:
 
-After both, re-run `terraform -chdir=terraform/envs/dev apply` (creates just the budget).
+1. **Create the provisioning role (as admin, dev account):**
+   ```
+   AWS_PROFILE=<admin> scripts/bootstrap-deployer-role.sh
+   ```
+   Creates `apraqa-deployer` (`PowerUserAccess` — includes `budgets:*` — plus scoped IAM
+   mgmt) and grants `aiengineer` `sts:AssumeRole`. Put the printed ARN in the gitignored
+   `terraform/envs/dev/terraform.tfvars`:
+   ```
+   deployer_role_arn = "arn:aws:iam::<account-id>:role/apraqa-deployer"
+   ```
+   Terraform then assumes the role automatically.
+2. **Activate the `Project` cost-allocation tag:** Billing → *Cost allocation tags* →
+   activate **`Project`** (appears ~24h after tagged resources exist). Makes the
+   project-scoped budget (`user:Project$apraqa`) actually measure spend. If budget apply
+   still denies, enable *"IAM user and role access to Billing"* in Account settings.
+
+After #1, re-run `terraform -chdir=terraform/envs/dev apply` (creates just the budget).
+
+**Where to verify the provisioning role (human — AWS console):**
+- **IAM** → [Roles](https://us-east-1.console.aws.amazon.com/iam/home#/roles) →
+  **`apraqa-deployer`** → *Permissions* shows `PowerUserAccess` + `apraqa-iam-management`;
+  *Trust relationships* shows `aiengineer` may assume.
 
 **Where to verify (human — AWS console):**
 - **ECR** →
