@@ -1,0 +1,3 @@
+# Default owner for everything in the repo.
+# Ensures PRs request review from the owner (CLAUDE.md §15 / PLAN.md Step 0).
+* @mlstudios-ai
