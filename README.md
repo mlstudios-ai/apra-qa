@@ -92,13 +92,19 @@ Next.js SPA (static export → S3, served via CloudFront)
              ├─ DynamoDB   state · quota · audit log
              ├─ Pinecone   vector store
              ├─ S3         source documents
-             ├─ Bedrock    embeddings · inference · guardrails
+             ├─ Bedrock    embeddings · inference · guardrails  (ap-southeast-2)
              └─ Langfuse   tracing
 
 Langfuse tracing · CloudWatch metrics · Terraform IaC
 ```
 
 Serverless end to end. Scale-to-zero, no idle compute, hard spend caps.
+
+Everything runs in **ap-southeast-2 (Sydney)** — Bedrock inference and embeddings in-region
+for low latency and in-country data residency (an `au.` inference profile). A grounded,
+cited answer streams its first token in **~3s warm**, and because a RAG turn is inherently
+multi-step, the stream emits progress (*Understanding… → Found N passages… → Drafting…*) so
+the first feedback is immediate rather than a blank wait.
 
 **Agent**
 
@@ -126,7 +132,24 @@ Terraform · Langfuse · Next.js · TypeScript
 
 ## Running it
 
-*To be added.*
+The backend runs locally against real Bedrock + Pinecone (copy `.env.example` → `.env` and
+fill in). The Sydney region + streaming above are what you'll see.
+
+```
+cd backend && uv sync --extra dev
+
+scripts/serve.sh          # FastAPI on :8080, streaming
+# then, in another shell — note a unique thread_id per conversation:
+curl -N -X POST localhost:8080/api/chat -H 'content-type: application/json' \
+  -d '{"message":"What are the capital adequacy requirements for ADIs?","thread_id":"t1"}'
+curl localhost:8080/api/health
+
+scripts/agent.sh "What does APS 110 require?"   # one-shot CLI (traced to Langfuse)
+scripts/eval.sh --slice refuse                  # eval harness (LLM-as-judge)
+```
+
+The Docker image (`backend/Dockerfile`, Lambda Web Adapter) is the same image that deploys
+to Lambda — build it to confirm local/deployed parity.
 
 ---
 
