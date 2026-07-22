@@ -1,0 +1,19 @@
+"""agent node — the conversational LLM (cheap FAST model) that decides the turn.
+
+Replies directly to general turns; for a regulatory turn it emits a `search_regulations`
+tool call rather than answering from its own knowledge (CLAUDE.md §6).
+"""
+
+from typing import Any
+
+from langchain_core.messages import SystemMessage
+
+from app.agent import prompts
+from app.agent.nodes._helpers import last_human_text
+from app.agent.state import AgentState
+
+
+def agent_node(state: AgentState, deps: Any) -> dict[str, Any]:  # noqa: ANN401
+    system = SystemMessage(content=prompts.load("agent_system"))
+    ai = deps.fast_llm.invoke([system, *state["messages"]])
+    return {"messages": [ai], "query": last_human_text(state["messages"])}
