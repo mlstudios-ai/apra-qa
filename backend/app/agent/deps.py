@@ -24,6 +24,8 @@ class AgentDeps:
     index: Any
     bedrock_embed_client: Any
     guardrail: GuardrailFn
+    # Optional system-prompt override (None = load the versioned agent_system.md).
+    agent_system_prompt: str | None = None
 
 
 def stub_guardrail(draft: str, chunks: list[RetrievedChunk]) -> bool:  # noqa: ARG001
