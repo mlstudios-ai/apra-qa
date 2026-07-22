@@ -23,5 +23,10 @@ class AgentState(TypedDict, total=False):
     draft: str
     citations: list[Citation]
     grounded: bool
+    # Guardrail verdict detail (CLAUDE.md §7 — recorded per trace / audit).
+    grounding_score: float | None
+    relevance_score: float | None
+    guardrail_action: str
+    guardrail_reason: str | None
     answer: str
     path: Path
