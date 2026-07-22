@@ -1,0 +1,143 @@
+# Standard practices — building production-ready apps with coding agents
+
+A reusable template of the standards this project is built to. It captures **how** we
+work (especially *with a coding agent*), not just what we build. Copy it into a new
+project and adapt. It is a **living document** — every time we agree a new standard, it
+gets added here as we go, not at the end.
+
+Each standard is stated as a rule, with the **why**, because the reasoning is what makes
+it portable to the next project.
+
+---
+
+## 1. Working with a coding agent
+
+The practices most people are missing. Treat the agent as a disciplined collaborator,
+not an autocomplete.
+
+- **Plan before large changes.** The agent proposes an approach and waits for a decision
+  before multi-file work. No one-shot, repo-wide changes. *Why: a wrong plan is cheap to
+  redirect; a wrong 40-file diff is not.*
+- **Pause before anything irreversible or billable.** The agent stops for explicit
+  approval before `terraform apply`, pushing to a shared remote, deleting/overwriting, or
+  any external side effect. It shows the `plan`/diff first. *Why: approval in one context
+  doesn't transfer to the next; the human owns the money and the blast radius.*
+- **One step → one PR → the human merges.** The agent opens a PR per build step; the
+  human reviews and merges. The agent doesn't self-merge. *Why: the merge is the human's
+  control and comprehension checkpoint. It keeps a person in the loop at a real boundary.*
+- **Base each new branch off up-to-date `main`.** After a merge, pull before branching the
+  next step. *Why: keeps history linear and honest; avoids stacked-branch surprises.*
+- **The agent pushes back.** When a request conflicts with the stated goals, the agent
+  says so — with concrete numbers/tradeoffs — rather than complying silently. *Why: an
+  agent that only agrees is a liability. Example from this build: "host the orchestrator
+  on Fargate because it's always-on" was pushed back on with a ~$35–45/mo idle-cost
+  breakdown vs. the scale-to-zero goal, and we kept Lambda.*
+- **Decisions are recorded, not just made.** Non-obvious choices go in a decision log
+  (`docs/ARCHITECTURE.md`): what was chosen, what was rejected, why. Deliberate omissions
+  go in an accepted-risks register. *Why: "why we didn't" is as valuable as "what we did,"
+  and neither survives in memory.*
+- **Verification is the human's, too.** The agent maintains a build log
+  (`docs/BUILD_LOG.md`) telling the human exactly where to look (console + CLI) to confirm
+  each step is really done. *Why: trust, but verify — cheaply.*
+
+## 2. Git & PR workflow
+
+- **Conventional commits; the message states the decision, not just the diff.**
+- **Granular commits on the branch; the step is the merge unit.** Many small commits while
+  building (fine-grained rollback + readable history); the PR groups them into one step.
+  `main` holds only complete, verified steps. *Why: rolling back half a step leaves `main`
+  broken; the step is the right atomic unit. Small commits are the safety net during work.*
+- **Branch protection on `main`:** require a PR to merge; no direct pushes.
+- **Tag milestones** so there's always a named known-good point to return to.
+- **🔒 Placeholders for sensitive data in ALL commit messages and PR text — no
+  exceptions.** Account IDs, IAM ARNs/user IDs, emails, secrets, tokens, IPs → write
+  `<account-id>`, `<alarm-email>`, `<secret>`. *Why: commit messages and PR bodies are
+  permanent and shared; they're a classic, needless leak surface. Write the placeholder
+  from the start rather than scrubbing after.* Scan before opening a PR:
+  `git grep <value>` on tracked files + `git log main..HEAD`.
+
+## 3. Security & secrets
+
+- **Secrets never in the repo.** Real values live in gitignored files (`.env`,
+  `terraform.tfvars`); commit only `*.example` with placeholders. Deployed secrets live in
+  a secrets manager, fetched at runtime — never in env vars or CI.
+- **No long-lived cloud credentials in CI.** Authenticate via OIDC with a role scoped to
+  what it deploys. Flag any IAM policy broader than strictly necessary.
+- **Verify `.gitignore` before the first push**, and confirm the secret file is actually
+  ignored (`git check-ignore`). Scan the tree (incl. notebook output cells) for secrets.
+- **Least privilege and encryption everywhere** — at rest and in transit.
+
+## 4. Portability (fork-friendly by construction)
+
+- **Nothing hardcoded to one account/domain.** Resource names derive from a
+  `name_prefix` variable; the cloud account ID is *derived* (e.g. Terraform
+  `data.aws_caller_identity`), never written down; the domain is a variable with a
+  no-domain fallback. *Why: someone should be able to take a cut of the repo and launch
+  their own stack without editing hardcoded values or colliding with yours.*
+- **Same-origin frontend** calls a relative `/api/*` path, so no absolute backend URL is
+  baked into the build.
+
+## 5. Infrastructure as code
+
+- **All infrastructure in code.** If it exists in the cloud, it exists in the IaC. No
+  console clicking.
+- **`plan` before every `apply`, and the plan is reviewed.** From CI onward, applies run
+  in CI, never from a laptop.
+- **Remote state is versioned + locked;** bootstrap it once with local state, then migrate.
+- **Data-bearing resources carry `prevent_destroy`.** A code rollback never deletes data;
+  deleting data is a separate, deliberate, reviewed act.
+- **Ship immutable artifacts by digest, never `latest`;** roll back by moving an
+  alias/pointer, not by rebuilding.
+- **Environments are separate state/directories,** never one shared resource with a name
+  suffix. Nothing is tested only in prod.
+- **Commit the provider lock file;** gitignore the provider cache and state.
+
+## 6. Cost control
+
+- **Cost caps exist before anything can call a model / incur variable spend.** The budget
+  alarm is the first real resource written.
+- **Prefer scale-to-zero;** nothing always-on unless deliberately justified and recorded.
+- **A cost-safety control must be reliable** — e.g. budget alerts via a path with no
+  fragile confirmation step; test that caps actually fire.
+- **Flag any change that adds recurring cost** in the summary, explicitly.
+
+## 7. Testing & verification — Definition of Done
+
+A step is **not done** on "it compiles" or "the plan applied cleanly."
+
+- **Automated first:** unit/integration/contract tests in the same PR, passing in CI, with
+  a coverage floor.
+- **Then exercise the real behaviour:** drive the actual flow (invoke it, curl it, hit the
+  live resource) and observe the result.
+- **Include the negative test:** for any safety/failure property (refusal, guardrail,
+  quota, spend cap, auth, lock, eval gate), prove it *blocks/refuses when it should* — a
+  control that has never fired is unverified.
+- **Idempotency:** a second `apply` shows no drift; an unchanged re-run is a no-op.
+- **Verification is scripted, not manual** (`scripts/`), so it runs identically locally and
+  in CI. Record the evidence (command + output / screenshot / trace link).
+
+## 8. Documentation artifacts
+
+Keep these alongside the code, updated as you go:
+
+- **`ARCHITECTURE.md`** — decision log (chosen / rejected / why).
+- **`BUILD_LOG.md`** — per-step progress + where to verify (console + CLI), for humans.
+- **`STANDARD_PRACTICES.md`** — this file; the reusable standards.
+- **`ACCEPTED_RISKS.md`** — what was deliberately not built, the rationale, and the trigger
+  to revisit.
+- **A model/risk card + runbook** for anything user-facing or operational.
+
+## 9. Reversibility & rollback (quick reference)
+
+| To undo… | Do this |
+|---|---|
+| A merged step | `git revert <sha>` → PR → merge |
+| A bad deploy | Move the alias/pointer to the previous immutable version |
+| A bad infra change | Revert the IaC PR → `plan` → `apply` |
+| A corrupted state file | Restore a prior version from the versioned state store |
+
+Data stores (`prevent_destroy`) are never removed by a rollback.
+
+---
+
+*Living document — append new standards here as they're agreed, with the why.*
