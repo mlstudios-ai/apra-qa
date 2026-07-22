@@ -8,10 +8,16 @@ def _grounding_assessment(grounding: float, relevance: float, blocked: str | Non
     return {
         "contextualGroundingPolicy": {
             "filters": [
-                {"type": "GROUNDING", "score": grounding,
-                 "action": "BLOCKED" if blocked == "GROUNDING" else "NONE"},
-                {"type": "RELEVANCE", "score": relevance,
-                 "action": "BLOCKED" if blocked == "RELEVANCE" else "NONE"},
+                {
+                    "type": "GROUNDING",
+                    "score": grounding,
+                    "action": "BLOCKED" if blocked == "GROUNDING" else "NONE",
+                },
+                {
+                    "type": "RELEVANCE",
+                    "score": relevance,
+                    "action": "BLOCKED" if blocked == "RELEVANCE" else "NONE",
+                },
             ]
         }
     }

@@ -62,8 +62,11 @@ def test_generate_node_drafts_from_context() -> None:
 
 def test_guardrail_node_applies_injected_check() -> None:
     verdict = GuardrailVerdict(
-        grounded=False, grounding_score=0.2, relevance_score=0.9,
-        action="GUARDRAIL_INTERVENED", reason="ungrounded:grounding",
+        grounded=False,
+        grounding_score=0.2,
+        relevance_score=0.9,
+        action="GUARDRAIL_INTERVENED",
+        reason="ungrounded:grounding",
     )
     deps = SimpleNamespace(guardrail=lambda draft, context, query: verdict)
     out = guardrail_node({"draft": "x", "context": "ctx", "query": "q"}, deps)
