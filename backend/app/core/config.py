@@ -62,6 +62,15 @@ class Settings(BaseSettings):
     recursion_limit: int = 8  # hard cap — a runaway loop is the largest cost risk (§13)
     refusal_string: str = "I don't have the information to answer this."
 
+    # --- Guardrail (Bedrock contextual grounding, §10) — the independent grounding check ---
+    # Cost brake: off => the no-op stub, ZERO ApplyGuardrail calls. Never silently off — a
+    # disabled guardrail logs a warning and drops grounding to prompt + retrieval threshold
+    # only (see docs/ACCEPTED_RISKS.md). Default on.
+    guardrail_enabled: bool = True
+    bedrock_guardrail_id: str = ""  # `scripts/tf.sh dev output guardrail_id`
+    bedrock_guardrail_version: str = "1"  # published version; never DRAFT in prod
+    bedrock_guardrail_region: str = ""  # where TF created it; defaults to aws_region
+
     @model_validator(mode="after")
     def _fill_empty_model_ids(self) -> "Settings":
         # .env may ship these keys empty; fall back to the default rather than "".
@@ -69,6 +78,8 @@ class Settings(BaseSettings):
             self.bedrock_model_id_fast = _DEFAULT_MODEL
         if not self.bedrock_model_id_reasoning:
             self.bedrock_model_id_reasoning = _DEFAULT_MODEL
+        if not self.bedrock_guardrail_region:
+            self.bedrock_guardrail_region = self.aws_region
         return self
 
 
