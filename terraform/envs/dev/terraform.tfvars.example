@@ -12,3 +12,8 @@ deployer_role_arn = "arn:aws:iam::<account-id>:role/apraqa-deployer"
 # name_prefix = "apraqa"
 # aws_region  = "ap-southeast-2"
 # environment = "dev"
+
+# Bedrock Guardrail contextual-grounding thresholds (0-1). Defaults are the starting
+# point; tuned against the eval set in Step 7 PR-B and recorded in docs/MODEL_CARD.md.
+# guardrail_grounding_threshold = 0.7
+# guardrail_relevance_threshold = 0.5

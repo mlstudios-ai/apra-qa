@@ -231,3 +231,41 @@ retrieval and always synthesising — the score is *similarity*, not *containmen
 case scored 0.494 on junk context), so that would force ungrounded answers and break the §2
 grounding guarantee. The independent grounding control remains the Bedrock contextual-
 grounding guardrail (Step 7).
+
+## Bedrock Guardrail: independent grounding + advice/attack/PII — Step 7 (PR-A infra)
+
+**Chosen:** a single `aws_bedrock_guardrail` (`terraform/envs/dev/bedrock.tf`) plus an
+immutable published version, carrying four policies:
+- **Contextual grounding** (primary control, §10) — GROUNDING ≥ 0.7, RELEVANCE ≥ 0.5. The
+  app passes the retrieved passages as the grounding source and the draft as the content;
+  an intervention routes to `refuse`. Thresholds are Terraform variables, tuned against the
+  eval set in PR-B and recorded in `MODEL_CARD.md`. This is the *independent* check the
+  softened generate prompt (Step 6) leans on — grounding no longer rests on the model's
+  self-judgement.
+- **Denied topic** — "personalised legal/financial advice" (DENY). The system explains what
+  standards say; it does not advise (§10, §17).
+- **Prompt attack** — input HIGH / output NONE (AWS requires NONE on output for this type).
+  Public endpoint.
+- **PII** — ANONYMIZE (mask, not block) on input, so a pasted institution detail doesn't
+  hard-fail a turn and sensitive values never reach the model or the audit trail.
+
+**Cost model:** Guardrails have **no idle cost** — billed per `ApplyGuardrail` call. So the
+resource is always provisioned and the *invocation* is the only cost. That invocation is
+gated by an app-side **`guardrail_enabled` flag (default on)** — the cost brake, added in
+PR-B. Contextual grounding is the priciest guardrail feature (processes full passages), so
+we scope it to **generation only**, never input (§10). Per-request cost is pinned in the
+cost model when PR-B wires the call.
+
+**Never disabled silently (§10):** turning the flag off logs a startup warning, tags traces
+`guardrail_disabled` (Step 8), and — because it drops the *independent* grounding check back
+to model-dependent grounding (prompt + retrieval threshold + generate refusal) — is recorded
+as a deliberate cost lever in `ACCEPTED_RISKS.md` when the flag lands in PR-B.
+
+**Version pinning:** the app references a numbered version, never DRAFT, so editing the
+guardrail can't silently change production behaviour — a new version is a reviewed change.
+
+**Rejected:** a TF `create_guardrail` on/off flag (pointless — zero idle cost makes the
+runtime flag the only lever that matters); PII *block* instead of mask (would hard-fail
+turns that paste institution detail). **Deferred to PR-B:** the `core/guardrail.py`
+invocation, the `guardrail_enabled` flag, state fields for grounding/relevance scores, the
+threshold tuning + `MODEL_CARD` record, and the ungrounded-draft negative test.

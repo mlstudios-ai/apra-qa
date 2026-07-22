@@ -62,17 +62,28 @@ resource "aws_iam_role_policy_attachment" "ci_readonly" {
   policy_arn = "arn:aws:iam::aws:policy/ReadOnlyAccess"
 }
 
-# ReadOnlyAccess omits billing reads; grant CI just enough to refresh the budget on plan.
+# ReadOnlyAccess omits a few service reads that `terraform plan` needs to refresh state.
+# Grant CI exactly those reads, scoped to our own resources — never any write.
 resource "aws_iam_role_policy" "ci_extra_reads" {
   name = "${var.name_prefix}-ci-extra-reads"
   role = aws_iam_role.ci.id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Sid      = "BudgetsRead"
-      Effect   = "Allow"
-      Action   = ["budgets:ViewBudget"]
-      Resource = "arn:aws:budgets::${data.aws_caller_identity.current.account_id}:budget/${var.name_prefix}-*"
-    }]
+    Statement = [
+      {
+        Sid      = "BudgetsRead"
+        Effect   = "Allow"
+        Action   = ["budgets:ViewBudget"]
+        Resource = "arn:aws:budgets::${data.aws_caller_identity.current.account_id}:budget/${var.name_prefix}-*"
+      },
+      {
+        # ReadOnlyAccess lacks these Bedrock guardrail reads; plan calls them when
+        # refreshing aws_bedrock_guardrail (GetGuardrail) and its tags.
+        Sid      = "BedrockGuardrailRead"
+        Effect   = "Allow"
+        Action   = ["bedrock:GetGuardrail", "bedrock:ListTagsForResource"]
+        Resource = "arn:aws:bedrock:*:${data.aws_caller_identity.current.account_id}:guardrail/*"
+      },
+    ]
   })
 }

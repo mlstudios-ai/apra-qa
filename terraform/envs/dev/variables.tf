@@ -44,3 +44,15 @@ variable "create_github_oidc_provider" {
   type        = bool
   default     = false
 }
+
+variable "guardrail_grounding_threshold" {
+  description = "Bedrock contextual-grounding threshold (0-1): drafts scoring below are blocked as ungrounded => refuse. Tuned against the eval set (docs/MODEL_CARD.md)."
+  type        = number
+  default     = 0.7
+}
+
+variable "guardrail_relevance_threshold" {
+  description = "Bedrock contextual-grounding relevance threshold (0-1): responses that do not address the query are blocked => refuse."
+  type        = number
+  default     = 0.5
+}
