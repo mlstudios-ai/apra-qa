@@ -30,6 +30,10 @@ locals {
   lock_table   = "${var.name_prefix}-tflock"
 }
 
+# Access logging on the state bucket is deferred: it needs a separate logs bucket
+# (chicken-and-egg in the bootstrap), and CloudTrail S3 data events cover auditing if
+# needed. Recorded in docs/ACCEPTED_RISKS.md.
+#tfsec:ignore:AVD-AWS-0089
 resource "aws_s3_bucket" "state" {
   bucket = local.state_bucket
 
@@ -47,6 +51,9 @@ resource "aws_s3_bucket_versioning" "state" {
   }
 }
 
+# SSE-S3 (AES256) is sufficient for Terraform state; a customer-managed KMS key adds
+# cost/rotation overhead not warranted for a demo. Recorded in docs/ACCEPTED_RISKS.md.
+#tfsec:ignore:AVD-AWS-0132
 resource "aws_s3_bucket_server_side_encryption_configuration" "state" {
   bucket = aws_s3_bucket.state.id
   rule {
@@ -94,6 +101,12 @@ resource "aws_s3_bucket_policy" "state" {
   depends_on = [aws_s3_bucket_public_access_block.state]
 }
 
+# Lock table holds only transient state-lock rows: default at-rest encryption (AWS-owned
+# key) is sufficient, a CMK is unwarranted, and PITR buys nothing. Recorded in
+# docs/ACCEPTED_RISKS.md.
+#tfsec:ignore:AVD-AWS-0023
+#tfsec:ignore:AVD-AWS-0024
+#tfsec:ignore:AVD-AWS-0025
 resource "aws_dynamodb_table" "lock" {
   name         = local.lock_table
   billing_mode = "PAY_PER_REQUEST" # scale-to-zero; no provisioned throughput cost
