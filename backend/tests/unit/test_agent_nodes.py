@@ -11,6 +11,7 @@ from app.agent.nodes.generate import generate_node
 from app.agent.nodes.guardrail import guardrail_node
 from app.agent.nodes.refuse import refuse_node
 from app.agent.nodes.reorder import reorder_node
+from app.core.guardrail import GuardrailVerdict
 from app.models.retrieval import RetrievedChunk
 
 
@@ -60,8 +61,16 @@ def test_generate_node_drafts_from_context() -> None:
 
 
 def test_guardrail_node_applies_injected_check() -> None:
-    deps = SimpleNamespace(guardrail=lambda draft, chunks: False)
-    assert guardrail_node({"draft": "x", "retrieved": []}, deps) == {"grounded": False}
+    verdict = GuardrailVerdict(
+        grounded=False, grounding_score=0.2, relevance_score=0.9,
+        action="GUARDRAIL_INTERVENED", reason="ungrounded:grounding",
+    )
+    deps = SimpleNamespace(guardrail=lambda draft, context, query: verdict)
+    out = guardrail_node({"draft": "x", "context": "ctx", "query": "q"}, deps)
+    assert out["grounded"] is False
+    assert out["grounding_score"] == 0.2
+    assert out["guardrail_action"] == "GUARDRAIL_INTERVENED"
+    assert out["guardrail_reason"] == "ungrounded:grounding"
 
 
 def test_build_citations_one_per_doc_with_sorted_indexes() -> None:

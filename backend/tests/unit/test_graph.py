@@ -11,6 +11,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.errors import GraphRecursionError
 
 from app.agent.deps import AgentDeps, stub_guardrail
+from app.core.guardrail import GuardrailVerdict
 from app.agent.graph import build_graph
 from app.core.config import Settings
 
@@ -146,7 +147,9 @@ def test_guardrail_block_refuses() -> None:
         _tool_ai("q"),
         AIMessage(content="a grounded-looking answer"),
         matches,
-        guardrail=lambda d, c: False,
+        guardrail=lambda d, c, q: GuardrailVerdict(
+            grounded=False, action="GUARDRAIL_INTERVENED", reason="ungrounded:grounding"
+        ),
     )
     r = _run(deps, "q")
     assert r["path"] == "guardrail_blocked"
