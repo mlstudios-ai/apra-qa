@@ -15,7 +15,9 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 
 # Cheapest coherent setup (see docs): Haiku 4.5 for both routing and synthesis. Bump the
 # reasoning model to Sonnet 5 only if the eval gate (Step 6) shows synthesis is too weak.
-_DEFAULT_MODEL = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+# `au.` = the Australia (Sydney) inference profile — in-region latency + data residency for
+# a regulatory demo. `us.`/`global.` also exist; `au.` keeps everything in ap-southeast-2.
+_DEFAULT_MODEL = "au.anthropic.claude-haiku-4-5-20251001-v1:0"
 
 
 class Settings(BaseSettings):
@@ -30,8 +32,11 @@ class Settings(BaseSettings):
     app_env: str = "local"
     aws_region: str = "ap-southeast-2"
 
-    # --- Bedrock embeddings ---
-    bedrock_region: str = "us-east-1"
+    # --- Bedrock (models + embeddings) ---
+    # ap-southeast-2 (Sydney): same region as the app + guardrail, so LLM/embed calls stay
+    # in-region (latency) and in-country (data residency). Cohere embed-english-v3 is
+    # available here and identical to what the index was built with — no re-embed needed.
+    bedrock_region: str = "ap-southeast-2"
     bedrock_embed_model_id: str = "cohere.embed-english-v3"
     embed_dimension: int = 1024  # cohere.embed-english-v3
 
