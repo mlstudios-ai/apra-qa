@@ -61,6 +61,14 @@ not an autocomplete.
 - **Secrets never in the repo.** Real values live in gitignored files (`.env`,
   `terraform.tfvars`); commit only `*.example` with placeholders. Deployed secrets live in
   a secrets manager, fetched at runtime — never in env vars or CI.
+- **Root is break-glass only.** Enable MFA on the root user, give it **no access keys**,
+  and use it *only* for the handful of tasks that require root (close account, change
+  support plan, first admin-identity bootstrap). Do everyday admin through a dedicated
+  **admin IAM user** (MFA-enabled) or an **IAM Identity Center** admin permission set —
+  never root. *Why: root has unlimited, irrevocable power with nothing above it; a leaked
+  root credential is total, unrecoverable account loss. A separate admin identity is
+  MFA-protected and revocable.* Identity ladder: `root` (vault) → `admin` (admin tasks) →
+  human dev (assumes the deployer) → runtime roles (least-privilege, in code).
 - **No long-lived cloud credentials in CI.** Authenticate via OIDC with a role scoped to
   what it deploys. Flag any IAM policy broader than strictly necessary.
 - **Separate provisioning identity from runtime identity — never the same.** The thing
