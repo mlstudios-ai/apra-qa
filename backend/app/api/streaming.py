@@ -24,6 +24,24 @@ from app.models.api import ChatDone, CitationOut
 # non-empty-text filter naturally drops, so routing tokens never leak).
 _ANSWER_NODES = {"generate", "agent"}
 
+# Progress shown while the (inherently multi-step) pipeline runs before the first answer
+# token — so a regulatory turn never shows a blank screen during retrieval + prefill. Only
+# stages that finish BEFORE generation are useful here (generate/guardrail run after the
+# tokens already stream).
+_STATUS = {
+    "retrieve": "Searching the standards…",
+    "reorder": "Drafting a grounded answer…",
+}
+
+
+def _status_payload(node: str, update: dict[str, Any]) -> dict[str, Any]:
+    label = _STATUS[node]
+    if node == "retrieve":
+        n = len(update.get("retrieved") or [])
+        if n:
+            label = f"Found {n} relevant passages…"
+    return {"stage": node, "status": label}
+
 
 def _sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
@@ -70,7 +88,11 @@ def chat_events(
         "configurable": {"thread_id": thread_id},
         "recursion_limit": settings.recursion_limit,
     }
-    for message_chunk, metadata in tracing.traced_stream(
+    # Immediate feedback at t~0 — the agent's routing hop takes a couple of seconds before
+    # the first pipeline status, so without this the screen is blank until then.
+    yield _sse("status", {"stage": "start", "status": "Understanding your question…"})
+    seen_status: set[str] = set()
+    for mode, chunk in tracing.traced_stream(
         graph,
         graph_input,
         config,
@@ -78,12 +100,22 @@ def chat_events(
         session_id=session_id,
         user_id=user_id,
         correlation_id=correlation_id,
+        stream_mode=["updates", "messages"],
     ):
-        if metadata.get("langgraph_node") not in _ANSWER_NODES:
-            continue
-        text = _chunk_text(message_chunk)
-        if text:
-            yield _sse("token", {"text": text})
+        if mode == "messages":
+            message_chunk, metadata = chunk
+            if metadata.get("langgraph_node") not in _ANSWER_NODES:
+                continue
+            text = _chunk_text(message_chunk)
+            if text:
+                yield _sse("token", {"text": text})
+        elif mode == "updates":
+            # A node just finished — surface progress so the UI is alive during the
+            # retrieval + prefill wait, before the first answer token.
+            for node, update in chunk.items():
+                if node in _STATUS and node not in seen_status:
+                    seen_status.add(node)
+                    yield _sse("status", _status_payload(node, update))
 
     final_state = graph.get_state(config).values
     yield _sse("done", _done_payload(final_state, correlation_id))

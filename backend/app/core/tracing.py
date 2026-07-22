@@ -119,16 +119,17 @@ def traced_stream(
     session_id: str,
     user_id: str,
     correlation_id: str,
+    stream_mode: Any = "messages",
 ) -> Iterator[Any]:  # pragma: no cover - real I/O wiring
-    """Stream the graph (``stream_mode="messages"``) inside a Langfuse trace.
+    """Stream the graph inside a Langfuse trace, yielding raw ``graph.stream`` items.
 
-    Yields raw ``(message_chunk, metadata)`` tuples for the caller to filter/format. The
+    ``stream_mode`` is passed straight through (a list yields ``(mode, chunk)`` tuples). The
     trace metadata is set from the final checkpointed state after the stream drains, and
     ``flush()`` runs in a ``finally`` (the Lambda gotcha) — so it fires even if the client
     disconnects mid-stream.
     """
     if not tracing_enabled(settings):
-        yield from graph.stream(graph_input, config=config, stream_mode="messages")
+        yield from graph.stream(graph_input, config=config, stream_mode=stream_mode)
         return
 
     from langfuse import propagate_attributes
@@ -149,7 +150,7 @@ def traced_stream(
                 trace_name="apra-agent",
                 metadata={"correlation_id": correlation_id},
             ):
-                yield from graph.stream(graph_input, config=cfg, stream_mode="messages")
+                yield from graph.stream(graph_input, config=cfg, stream_mode=stream_mode)
             root.update(metadata=outcome_metadata(graph.get_state(cfg).values))
     finally:
         client.flush()

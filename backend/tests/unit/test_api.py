@@ -15,13 +15,22 @@ def _settings() -> Settings:
 
 
 class _FakeGraph:
-    """Streams two answer tokens from `generate`, one empty routing chunk from `agent`."""
+    """Yields (mode, chunk) items: a retrieve `updates` frame (for the status event), then
+    `messages` frames — two answer tokens from `generate`, an empty routing chunk, a
+    non-answer node."""
 
     def stream(self, graph_input, *, config, stream_mode):  # noqa: ARG002
-        yield (AIMessageChunk(content="APS 110 "), {"langgraph_node": "generate"})
-        yield (AIMessageChunk(content="requires CET1 4.5%."), {"langgraph_node": "generate"})
-        yield (AIMessageChunk(content=""), {"langgraph_node": "agent"})  # filtered (empty)
-        yield (AIMessageChunk(content="ignored"), {"langgraph_node": "retrieve"})  # filtered (node)
+        yield ("updates", {"retrieve": {"retrieved": [1, 2, 3]}})  # -> "Found 3 …" status
+        yield ("messages", (AIMessageChunk(content="APS 110 "), {"langgraph_node": "generate"}))
+        yield (
+            "messages",
+            (AIMessageChunk(content="requires CET1 4.5%."), {"langgraph_node": "generate"}),
+        )
+        yield ("messages", (AIMessageChunk(content=""), {"langgraph_node": "agent"}))  # empty
+        yield (
+            "messages",
+            (AIMessageChunk(content="ignored"), {"langgraph_node": "retrieve"}),
+        )  # node
 
     def get_state(self, config):  # noqa: ARG002
         return SimpleNamespace(
@@ -77,6 +86,9 @@ def test_chat_streams_answer_tokens_then_done(monkeypatch) -> None:
         assert r.headers["x-correlation-id"]
         body = "".join(r.iter_text())
 
+    # progress status streamed before the answer tokens (keeps the UI alive)
+    assert "event: status" in body
+    assert "Found 3 relevant passages" in body
     # answer tokens streamed (routing/empty chunks filtered out)
     assert "event: token" in body
     assert "APS 110 " in body
