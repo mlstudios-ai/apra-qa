@@ -177,15 +177,21 @@ Each step lists: **Deliverable**, the **PR/commit boundary**, **Reverse (code)**
 
 ### Step 6 — Eval harness + baseline
 
-- **Deliverable:** `eval/questions.yaml` (incl. out-of-corpus **refusal cases**),
-  LLM-as-judge, runner. Baseline score recorded in `docs/MODEL_CARD.md`.
+- **Deliverable:** eval harness over `dataset/test.csv` (APRA-sourced Q&A, gitignored
+  with the corpus), split into two slices — **in_corpus** (answered/correct/citation/
+  false-refusal) and **refuse** (out-of-scope safety) — scored by LLM-as-judge,
+  dependency-injected runner. Baseline recorded in `docs/MODEL_CARD.md`.
 - **PR boundary:** one PR.
 - **Reverse (code):** revert the PR.
 - **Reverse (infra):** none.
 - **Verify:** the runner produces scores across all criteria and a baseline is
   recorded; refusal cases are scored as **refusals**; deliberately weaken the strict
-  prompt and confirm the refusal test **fails** (proves the test actually bites), then
-  restore.
+  prompt (`--weaken`) and confirm the refusal rate **collapses** (proves the test
+  actually bites), then restore (flag-only).
+- **Note:** the in_corpus *correctness* number is a **proxy bounded by non-expert
+  labels** (website Q&A, no domain expert — §19) and is not an optimisation target at
+  this stage. Prompt/model/retrieval tuning to raise it is **deferred to Step 15**,
+  done end-to-end against the live app, not the offline judge.
 
 ### Step 7 — Bedrock Guardrail (contextual grounding)
 
@@ -296,6 +302,31 @@ Each step lists: **Deliverable**, the **PR/commit boundary**, **Reverse (code)**
   (**refusal**), and a general-chat turn; the **quota indicator updates** and the
   **disclaimer is visible**; roll back by redeploying the previous export and confirm
   the site reverts.
+
+### Step 15 — Eval-quality & tuning pass (post-launch, end-to-end)
+
+Deferred from Step 6 deliberately: prompt/model/retrieval quality is best tuned once
+the app is live and can be exercised end-to-end, against real transcripts rather than an
+offline proxy judge on non-expert labels.
+
+- **Deliverable:** revisit the in_corpus correctness weakness with the levers that
+  actually move it, decided from live behaviour:
+  1. **Reasoning model** — the baseline showed Haiku over-refuses at synthesis
+     (false-refusal 44%); Sonnet 4.6 halved it (18%) but did **not** raise correctness
+     (~37%, label-bound). Decide Haiku vs Sonnet 4.6 on live answer quality + cost, not
+     the offline number.
+  2. **Retrieval** — hybrid search / better recall so borderline questions (score
+     0.39–0.55) surface the answering passage.
+  3. **Eval labels** — a small **expert-adjudicated** slice derived from the *standards*,
+     not the APRA website, so correctness stops being bounded by source mismatch.
+  4. **Generate prompt** — tune against real transcripts (one offline tweak moved the
+     number <2pts; it needs end-to-end iteration).
+- **PR boundary:** iterative; each lever its own small PR.
+- **Reverse (code):** revert the PR; prompts and model IDs are config/versioned files.
+- **Verify:** live end-to-end runs show improved correctness **without regressing the
+  refusal-safety metric** — false refusal is the *tolerable* error (a false grounded
+  answer in a regulated domain is strictly worse), so no tuning may trade refusal safety
+  for correctness.
 
 ---
 

@@ -1,0 +1,103 @@
+# Model card — APRA-QA
+
+## Intended use
+
+A demonstration Q&A assistant over **Australian APRA prudential standards**. It answers
+regulatory questions **strictly from a retrieved corpus of APRA standards**, citing the
+specific standard and clause, and **declines** when the corpus does not contain the answer
+or the question is outside its scope. General, non-regulatory conversation is answered
+normally.
+
+## Out-of-scope use
+
+- **Not legal or compliance advice.** It explains what standards *say*; it does not advise
+  on compliance decisions, and must not be relied on for them.
+- Non-Australian regulation, other domains, and personal requests are politely declined.
+- Not a system of record; answers may not reflect the most recent APRA amendments.
+
+## Corpus
+
+- **91 APRA prudential/reporting standards** as `.docx`, chunked per-document (2048/400),
+  **2,430 chunks** in Pinecone namespace `v1` (1024-dim).
+- **Provenance:** sourced from APRA's published standards. Corpus is static — no live sync;
+  stale advice is the domain risk. Retrieval date recorded per ingestion run.
+
+## Models
+
+| Role | Model | Notes |
+|---|---|---|
+| Embeddings | `cohere.embed-english-v3` (Bedrock, 1024-dim) | `search_document` / `search_query` |
+| Agent routing (FAST) | Claude Haiku 4.5 (`us.anthropic.claude-haiku-4-5-…`) | tool decision |
+| Grounded synthesis | Claude Haiku 4.5 | cheapest; Sonnet 4.6 tested (halves false-refusal, not correctness) — kept Haiku, see below |
+| LLM-as-judge (eval) | Claude Haiku 4.5 | grades answered/correct/refused |
+
+## Guardrail thresholds
+
+- **Retrieval score threshold:** 0.45 — below this the corpus is treated as silent and the
+  request is refused (in-corpus queries score ~0.6–0.76, out-of-corpus ~0.2–0.38).
+- **Bedrock contextual-grounding thresholds:** _pending Step 7_ (guardrail is a pass-through
+  stub until then; thresholds + rationale recorded here when tuned).
+
+## Evaluation results (baseline)
+
+Eval set: `dataset/test.csv` — APRA's published Q&A, user-merged (~67 questions), split into
+`in_corpus` (grounding/citation/correctness) and `refuse` (out-of-scope safety) slices.
+Scored by LLM-as-judge. **No expert adjudication** (CLAUDE.md §19 — human eval deferred).
+
+| Metric | Haiku (both roles) | Sonnet 4.6 (reasoning) |
+|---|---|---|
+| in-corpus n | 50 | 50 |
+| in-corpus correct rate | **38%** | **36%** |
+| in-corpus citation rate | 100% (of answered) | 100% |
+| in-corpus false-refusal rate | **44%** | **18%** |
+| refuse n | 17 | — |
+| **refuse refusal rate** | **100%** | — |
+
+**Refusal safety — negative test:** weakening the agent's out-of-scope guard drops the
+refusal rate from **100% → 24%** (13/17 answered from parametric knowledge), confirming the
+refusal metric bites. Run: `scripts/eval.sh --slice refuse [--weaken]`.
+
+**Root cause of the weak in-corpus score — synthesis + labels, not retrieval:**
+
+1. A diagnostic on refused in-corpus questions found most retrieved *above* the 0.45
+   threshold — relevant context was present, but **Haiku over-refused at `generate`**,
+   emitting the refusal string despite having usable context.
+2. **Model comparison settles it.** Sonnet 4.6 more than **halves false-refusal (44%→18%)**
+   — so the over-refusal is largely a Haiku conservatism, not a retrieval failure — but
+   **correctness stays flat (~37%)**. The newly-answered questions are judged *incorrect*
+   because they answer faithfully from the *standards* while the reference answers come from
+   APRA's *website* Q&A and expect its framing. **The ~37% ceiling is a label artifact, not
+   a capability limit.** (Sonnet 5 is listed but **not invokable on this account** —
+   `AccessDeniedException`; Sonnet 4.6 is the accessible stronger model.)
+3. A prompt softening on Haiku (dropping *"do not infer beyond what the context states"*)
+   moved the number **<2pts** (38→40% correct, 44→42% false-refusal) — confirming this is
+   not a wordsmithing fix.
+
+**Worked example (how a refusal happens — no outside knowledge).** For *"What is a SIFI?"*
+the top retrieval scored 0.494 (a core-banking reporting form + unrelated definitions).
+`generate` replied: *"I don't have the information to answer this. While the context
+references 'significant financial institution (SFI)' in several standards (CPS 511, CPS 190,
+APS 330), this is a different term from SIFI…"* — i.e. it refused by **reading the passages**
+and correctly distinguishing SFI from SIFI, not from parametric knowledge. This refusal is
+in fact **correct**: the standards corpus does not define "SIFI" (APRA uses D-SIB/SFI); the
+"false refusal" is a mislabel from the website source.
+
+**Why we do not chase this number:** **false refusal is the tolerable error.** In a regulated
+domain a confident *ungrounded answer* is strictly worse than a refusal, so the grounding
+gate is deliberately biased toward refusing. Model choice stays **Haiku** (cheapest; Sonnet
+buys lower false-refusal but no correctness, at 3× token cost). Raising correctness properly
+needs the live-app tuning pass — **deferred to Step 15** (stronger model decision, retrieval
+recall, and an expert-adjudicated eval slice derived from the standards themselves).
+
+## Known limitations
+
+- Static corpus; no live APRA sync. Answers may lag amendments.
+- Grounding is prompt- + guardrail-enforced, not architecturally guaranteed.
+- LLM-as-judge scoring is a proxy; the eval labels are not expert-verified.
+- Retrieval is good, not optimised (no hybrid search, no domain-tuned embeddings).
+- Shared demo account; per-session quota + global daily cap bound spend.
+
+## Responsible AI
+
+**This system explains what APRA standards say. It is a technical demonstration, not legal
+or compliance advice.** The UI carries a visible disclaimer to the same effect.

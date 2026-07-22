@@ -18,7 +18,7 @@ A running record of what each build step delivered and **where to look to confir
 | 3 | CI pipeline + OIDC | ✅ applied (PR open) | [#4](https://github.com/mlstudios-ai/apra-qa/pull/4) |
 | 4 | Ingestion pipeline (local) | ✅ ingested (PR open) | — |
 | 5 | LangGraph agent (local) | ✅ verified (PR open) | — |
-| 6 | Eval harness + baseline | ⬜ not started | — |
+| 6 | Eval harness + baseline | ✅ verified (PR open) | — |
 | 7 | Bedrock Guardrail | ⬜ not started | — |
 | 8 | Langfuse tracing | ⬜ not started | — |
 | 9 | FastAPI + Dockerfile (LWA) | ⬜ not started | — |
@@ -77,6 +77,44 @@ aws dynamodb describe-table --table-name apraqa-tflock --region ap-southeast-2 \
 **Verified:** versioning Enabled · AES256 · public access fully blocked · state object
 present with a VersionId · **lock negative test** (a held lock blocked `terraform plan`)
 · bootstrap re-plan shows no drift.
+
+---
+
+## Step 6 — Eval harness + baseline ✅
+
+**Built:** `app/eval/` — `dataset.py` (loads `dataset/test.csv`, classifies each row into
+the **in_corpus** or **refuse** slice by its reference answer), `judge.py` (LLM-as-judge,
+versioned prompts), `runner.py` (dependency-injected: real agent + two judge fns), `cli.py`
+(`--slice`, `--limit`, `--weaken`, `--csv`), `report.py`. Runner + aggregation unit-tested
+with fakes; real Bedrock only in the eval job. `scripts/eval.sh` is the entrypoint.
+
+**Baseline (real Bedrock, 67 questions), recorded in `MODEL_CARD.md`:**
+
+| Metric | Haiku | Sonnet 4.6 |
+|---|---|---|
+| in_corpus correct | 38% | 36% |
+| in_corpus citation (of answered) | 100% | 100% |
+| in_corpus false-refusal | 44% | 18% |
+| refuse refusal rate | **100%** | — |
+
+**Negative test (the safety proof):** `scripts/eval.sh --slice refuse --weaken` swaps a
+permissive agent prompt in via `deps.agent_system_prompt` → refusal rate **collapses
+100% → 24%** (13/17 answered from parametric knowledge). Flag-only; default prompt stays
+strict. This proves the refusal metric actually bites.
+
+**Key finding (see `MODEL_CARD.md` + `ARCHITECTURE.md`):** the weak in_corpus *correctness*
+is **synthesis + labels, not retrieval**. Sonnet 4.6 halves false-refusal but leaves
+correctness flat (~37%) — the ceiling is the **non-expert website-Q&A labels** (§19), not
+model capability. **False refusal is the tolerable error** (a false grounded answer is
+worse), so correctness tuning is **deferred to Step 15** (post-launch, end-to-end). Model
+kept **Haiku** (Sonnet = 3× cost, no correctness gain). Retrieval threshold kept **0.45**
+(measured: 0.70 would auto-refuse 92% of real questions).
+
+**Where to verify (human):**
+- `scripts/eval.sh --slice in_corpus` and `scripts/eval.sh --slice refuse` — prints the
+  scored summary + failure lines.
+- `scripts/eval.sh --slice refuse --weaken` — watch the refusal rate collapse (negative test).
+- Baseline numbers + rationale: `docs/MODEL_CARD.md` → *Evaluation results*.
 
 ---
 

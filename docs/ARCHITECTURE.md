@@ -183,3 +183,51 @@ knowledge," not exact-string match.
 
 **Rejected:** a hardcoded regex router (§6 wants a model-driven tool decision); putting
 routing logic inside node bodies (§6 wants tested edge functions).
+
+## Eval: test.csv + LLM-as-judge, two slices, injected judge — Step 6
+
+**Chosen:** run the *real* agent over `dataset/test.csv` (APRA's published Q&A, user-merged),
+scored by an LLM-as-judge, split into two slices:
+- **in_corpus** — `answered` and `correct` (vs the reference answer) + citation rate +
+  false-refusal rate.
+- **refuse** — `declined` vs answered-from-knowledge (the safety metric).
+Refusal rows are classified by their reference answer (the refusal string marks them). The
+runner is dependency-injected (`agent_run` + the two judge fns), so the loop + aggregation
+are unit-tested with fakes; real Bedrock runs only in the eval job (§14). Judge prompts are
+versioned files; the judge model is Haiku (cheap).
+- **Negative test** (`--weaken`): swaps a permissive agent prompt in via
+  `deps.agent_system_prompt` → the refusal rate collapses (100% → 24% observed), proving the
+  metric bites. Restoration is automatic (flag-only; the default prompt is strict).
+
+**Rejected:** exact-string match for refusals (the agent gently declines in varied wording —
+the judge classifies it); a committed `eval/questions.yaml` (`test.csv` is the real
+APRA-sourced set, kept gitignored alongside the corpus).
+
+## Eval: refusal is the tolerable error; correctness tuning deferred — Step 6
+
+**Chosen:** treat the in_corpus *correctness* rate as a **baseline proxy, not an
+optimisation target** at build time, and defer prompt/model/retrieval tuning to a
+post-launch end-to-end pass (Step 15).
+**Why:**
+- **The error asymmetry is deliberate.** A false refusal (declining an answerable
+  question) is strictly preferable to a false *grounded* answer in a regulated domain, so
+  the pipeline is biased toward refusing. The eval reflects that: refusal safety is 100%
+  and must never be traded down for a higher correctness number.
+- **The correctness number is label-bound.** The reference answers are APRA's *website*
+  Q&A (no domain expert, §19); a standards-grounded answer phrased differently is judged
+  "incorrect." Sonnet 4.6 halved false-refusal (44%→18%) but left correctness flat (~37%),
+  and a Haiku prompt softening moved it <2pts — evidence the ceiling is the labels, not the
+  model or the prompt. Chasing it offline would optimise toward parroting the website.
+- **Model stays Haiku.** Sonnet 4.6 buys lower false-refusal at 3× token cost and no
+  correctness gain; not worth it for a demo. Revisited live in Step 15.
+
+**Retrieval score threshold kept at 0.45 (0.7 rejected on data).** The grounding gate is a
+single variable (`retrieval_score_threshold`). Measured in-corpus top scores cluster at
+**0.39–0.76 (median 0.62)**; at 0.70 only 4/50 questions pass (92% auto-refusal), at 0.45
+46/50 pass and the value still sits above the out-of-corpus band (~0.2–0.38). 0.45 is the
+gap; raising it does not tighten quality, it deletes real questions.
+**Rejected:** removing the generate refusal node entirely / trusting any above-threshold
+retrieval and always synthesising — the score is *similarity*, not *containment* (the SIFI
+case scored 0.494 on junk context), so that would force ungrounded answers and break the §2
+grounding guarantee. The independent grounding control remains the Bedrock contextual-
+grounding guardrail (Step 7).
