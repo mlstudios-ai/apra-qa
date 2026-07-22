@@ -1,0 +1,109 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Least-privilege token: OIDC for AWS, read code, comment on PRs.
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: write
+
+env:
+  AWS_REGION: ap-southeast-2
+  NAME_PREFIX: apraqa
+  TF_IN_AUTOMATION: "true"
+
+jobs:
+  python:
+    name: lint · type · test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync --extra dev
+      - name: ruff (lint)
+        run: uv run ruff check .
+      - name: ruff (format)
+        run: uv run ruff format --check .
+      - name: mypy
+        run: uv run mypy app
+      - name: pytest + coverage
+        run: uv run pytest --cov=app --cov-report=term-missing --cov-fail-under=80
+
+  security:
+    name: dependency audit
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync --extra dev
+      - name: pip-audit
+        run: uv run pip-audit
+
+  terraform:
+    name: fmt · validate · tfsec · plan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.14.5"
+          terraform_wrapper: false
+
+      - name: terraform fmt
+        run: terraform fmt -check -recursive terraform/
+
+      - name: tfsec
+        uses: aquasecurity/tfsec-action@v1.0.3
+        with:
+          working_directory: terraform/
+
+      # OIDC — no stored AWS keys. Read-only CI role (plan, never apply).
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_CI_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: terraform validate + plan (dev)
+        env:
+          # CI only plans; a placeholder satisfies the required var. Real value is never
+          # in CI (gitignored terraform.tfvars). deployer_role_arn defaults empty here, so
+          # the plan runs as the read-only CI role, not the deployer.
+          TF_VAR_alarm_email: ci-noreply@example.com
+        run: |
+          scripts/tf.sh dev validate
+          scripts/tf.sh dev plan -lock=false -no-color -out=tfplan
+          # Redacted summary: resource addresses + counts only (no attribute values / account id).
+          terraform -chdir=terraform/envs/dev show -no-color tfplan \
+            | grep -E '^  # |^Plan:|^No changes' > plan-summary.txt || true
+
+      - name: Comment plan summary on PR
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          {
+            echo '### Terraform plan (dev) — summary'
+            echo ''
+            echo '```'
+            cat plan-summary.txt
+            echo '```'
+            echo '_Read-only via the OIDC CI role. Attribute values redacted; full plan in the job log._'
+          } > comment.md
+          gh pr comment "${{ github.event.pull_request.number }}" --body-file comment.md
