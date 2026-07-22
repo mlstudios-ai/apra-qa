@@ -132,6 +132,23 @@ per-document guarantee and Pinecone-resident hash are the correctness + idempote
 
 ## Agent: tool-calling LangGraph, typed state, injected deps — Step 5
 
+```mermaid
+graph TD
+    START([start]) --> agent
+    agent -. general or out-of-scope .-> converse
+    agent -. regulatory, tool call .-> retrieve
+    retrieve -. corpus silent, low score .-> refuse
+    retrieve -. relevant context .-> reorder
+    reorder --> generate
+    generate -. model refused .-> refuse
+    generate -. drafted answer .-> guardrail
+    guardrail -. ungrounded, blocked .-> refuse
+    guardrail -. grounded .-> cite
+    converse --> DONE([end])
+    cite --> DONE
+    refuse --> DONE
+```
+
 **Chosen:** a tool-calling graph (§6), not a fixed classifier. The cheap FAST model owns
 one tool (`search_regulations`) and decides per turn: general → `converse`; regulatory →
 `retrieve → reorder → generate → guardrail → cite`, with a first-class `refuse` path.
@@ -149,11 +166,20 @@ one tool (`search_regulations`) and decides per turn: general → `converse`; re
 - **Recursion limit 8** on invoke — a runaway loop is the largest single cost risk (§13).
 - **MemorySaver checkpointer** locally; the DynamoDB checkpointer is wired at deploy.
 
-**Boundary nuance:** *general non-regulatory* turns (a greeting, "how do I register at
-Companies House") are answered by `converse` per §2 — they do **not** take the `refuse`
-path, which is reserved for *regulatory* questions the corpus can't answer. This matters
-for eval interpretation (Step 6): a non-regulatory question yields a conversational
-decline, not the exact refusal string.
+**Two refusal styles, by design:**
+- **Strict, single-shot** — a *regulatory* question the corpus can't answer takes the
+  `refuse` path (low retrieval score, or the model emits the refusal string). Answer is the
+  exact fixed string `I don't have the information to answer this.` This is what the eval
+  set (`test.csv`) labels.
+- **Gentle, conversational** — an *out-of-scope* question (another country's regulation, a
+  different subject, nonsense) is declined by the `agent`/`converse` path: it does NOT
+  answer from parametric knowledge; it politely says it specialises in Australian APRA
+  standards and invites an APRA question. (Earlier the agent happily gave UK company-
+  registration steps — tightened via the system prompt.)
+
+For eval interpretation (Step 6): out-of-scope questions produce a *gentle decline*, not
+the literal refusal string, so the refusal metric scores "declined vs answered from
+knowledge," not exact-string match.
 
 **Rejected:** a hardcoded regex router (§6 wants a model-driven tool decision); putting
 routing logic inside node bodies (§6 wants tested edge functions).

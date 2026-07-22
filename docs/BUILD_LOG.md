@@ -102,9 +102,13 @@ Prompts are versioned files in `app/agent/prompts/`. Guardrail is a stub until S
 original exact-match refusal check leaked an `answered` + spurious citations. Fixed to
 **prefix-match**; regression test added.
 
-**Boundary note:** non-regulatory questions (Companies House, "US Fed CCAR", nonsense) go
-to `converse`, not `refuse` — correct per §2, but means the `test.csv` Q53/Q66 rows yield
-a conversational decline, not the literal refusal string. Reconciled at Step 6 (eval).
+**Two refusal styles (by design):** a *regulatory* question the corpus can't answer →
+`refuse` → the strict `I don't have the information to answer this.` (the eval label). An
+*out-of-scope* question (Companies House, US Fed CCAR, nonsense) → the agent **gently
+declines**, stating it specialises in Australian APRA standards, without answering from
+its own knowledge (prompt-tightened after the live run showed it giving UK registration
+steps). The Step-6 refusal metric scores "declined vs answered from knowledge," not
+exact-string match. See the graph diagram in `ARCHITECTURE.md`.
 
 **Where to verify (human):** `scripts/agent.sh "<question>"` — see the `[path: …]` tag,
 answer, and citations. Config: models in `.env` (`us.anthropic.claude-haiku-4-5-…`).
