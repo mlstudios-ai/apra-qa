@@ -1,0 +1,7 @@
+# Generated per-account by scripts/bootstrap.sh — the real backend.hcl is gitignored.
+# The bucket suffix is YOUR AWS account ID (derived automatically at bootstrap).
+bucket         = "apraqa-tfstate-000000000000"
+key            = "dev/terraform.tfstate"
+region         = "ap-southeast-2"
+dynamodb_table = "apraqa-tflock"
+encrypt        = true

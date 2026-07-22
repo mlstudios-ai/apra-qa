@@ -32,6 +32,8 @@ npm-debug.log*
 crash.log
 override.tf
 override.tf.json
+# partial-backend config, generated per-account by scripts/bootstrap.sh
+backend.hcl
 
 # --- Data / artifacts (not committed) ---
 dataset/
