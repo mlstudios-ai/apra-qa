@@ -15,7 +15,7 @@ A running record of what each build step delivered and **where to look to confir
 | 0 | Repo hygiene | ✅ merged | [#1](https://github.com/mlstudios-ai/apra-qa/pull/1) |
 | 1 | Terraform remote-state backend | ✅ merged | [#2](https://github.com/mlstudios-ai/apra-qa/pull/2) |
 | 2 | Budget + ECR + provisioning role | ✅ applied (PR open) | [#3](https://github.com/mlstudios-ai/apra-qa/pull/3) |
-| 3 | CI pipeline + OIDC | ⬜ not started | — |
+| 3 | CI pipeline + OIDC | ✅ applied (PR open) | [#4](https://github.com/mlstudios-ai/apra-qa/pull/4) |
 | 4 | Ingestion pipeline (local) | ⬜ not started | — |
 | 5 | LangGraph agent (local) | ⬜ not started | — |
 | 6 | Eval harness + baseline | ⬜ not started | — |
@@ -77,6 +77,40 @@ aws dynamodb describe-table --table-name apraqa-tflock --region ap-southeast-2 \
 **Verified:** versioning Enabled · AES256 · public access fully blocked · state object
 present with a VersionId · **lock negative test** (a held lock blocked `terraform plan`)
 · bootstrap re-plan shows no drift.
+
+---
+
+## Step 3 — CI pipeline + OIDC ✅
+
+**Built:** GitHub Actions CI on every PR — lint/type/test, dependency audit, terraform
+fmt/validate/tfsec/plan — authenticating to AWS via **OIDC (no stored keys)** using the
+read-only `apraqa-ci` role. Plus `scripts/tf.sh`, the backend package + test harness, and
+`docs/ACCEPTED_RISKS.md`.
+
+**Where to verify (human):**
+- **GitHub → Actions** — the `CI` workflow runs on each PR; three jobs (python, security,
+  terraform) go green.
+- **GitHub → the PR** — a **redacted** terraform plan summary is posted as a comment
+  (addresses + counts only; no account id / values).
+- **GitHub → Settings → Secrets and variables → Actions** — `AWS_CI_ROLE_ARN` and
+  `ALARM_EMAIL` present (values hidden).
+- **IAM** → [Roles](https://us-east-1.console.aws.amazon.com/iam/home#/roles) →
+  **`apraqa-ci`** → trust: GitHub OIDC for this repo; permissions: `ReadOnlyAccess` +
+  budgets read. It can plan, **not** apply.
+
+**Verified:**
+- CI **green** on PR #4 across all three jobs; terraform plans **as the read-only CI role**
+  via OIDC — no stored keys.
+- Plan comment posted and **redacted** (0 account-id hits).
+- **Negative test:** a `ruff F401` lint error turned the python job **RED** (gate blocks).
+- tfsec **pinned** to v1.28.14 (deterministic, after the `tfsec-action` latest-release
+  lookup proved flaky); 8 passed / 5 justified-ignored (see `ACCEPTED_RISKS.md`).
+
+**CLI:**
+```
+gh pr checks <pr>                              # all pass on a clean PR
+gh secret list --repo mlstudios-ai/apra-qa     # AWS_CI_ROLE_ARN, ALARM_EMAIL
+```
 
 ---
 
