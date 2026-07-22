@@ -1,0 +1,9 @@
+output "ecr_repository_url" {
+  description = "ECR repository URL for the shared app image (push target for CI)."
+  value       = aws_ecr_repository.app.repository_url
+}
+
+output "budget_name" {
+  description = "Name of the monthly cost budget."
+  value       = aws_budgets_budget.monthly.name
+}

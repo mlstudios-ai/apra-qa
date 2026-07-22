@@ -1,0 +1,14 @@
+# Copy to terraform.tfvars (gitignored — never commit real values) and fill in.
+#
+# alarm_email is REQUIRED (no default) so a fork can't accidentally email the owner.
+alarm_email        = "you@example.com"
+budget_monthly_usd = 30
+
+# Provisioning role that Terraform assumes (from scripts/bootstrap-deployer-role.sh).
+# Leave empty to run as your own ambient credentials instead.
+deployer_role_arn = "arn:aws:iam::<account-id>:role/apraqa-deployer"
+
+# These have sensible defaults; override only for a fork or a different region.
+# name_prefix = "apraqa"
+# aws_region  = "ap-southeast-2"
+# environment = "dev"
