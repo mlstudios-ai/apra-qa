@@ -297,3 +297,31 @@ initial instinct was v2 (simpler, matches §7's description); the evidence flipp
 - **Deferred:** the Langfuse keys → Secrets Manager (TF) and the cold-start flush check land
   with the deploy (Step 10); writing eval scores back onto traces (Datasets/Scores, §7) is a
   later enhancement.
+
+## API: FastAPI on LWA, SSE token streaming, guardrail as post-check — Step 9
+
+**Chosen:** a FastAPI app (`app/api/main.py`) served on Lambda via the **Lambda Web Adapter**
+(§5) — the same image runs locally and on Lambda. `POST /api/chat` returns **Server-Sent
+Events**: `token` frames stream the answer as it generates (LangGraph `stream_mode="messages"`,
+filtered to the `generate` and `agent` answer nodes), then a terminal `done` frame carries the
+authoritative outcome (path, answer, citations, correlation_id). `GET /api/health` probes
+Bedrock + Pinecone (the deploy smoke check; DynamoDB added at Step 11).
+**Streaming ↔ grounding (the real tension, resolved):** the guardrail (§10) runs *after*
+generation, so tokens stream before grounding is verified. Rather than buffer the whole answer
+(which reintroduces the "8 seconds of nothing reads as broken" problem §5 calls out), we stream
+optimistically and let the terminal `done` event be authoritative: on a block it reports
+`path=guardrail_blocked` with the refusal, and the client replaces the streamed draft. This is
+the §6 "tokens as generation proceeds" behaviour with §10 as the post-check — a deliberate,
+documented choice, not an oversight.
+**Notes:**
+- **Routing tokens never leak:** on a regulatory turn the `agent` node emits a tool call with
+  empty text (dropped by the non-empty filter); the answer streams from `generate`. On a
+  general turn the reply streams from `agent` and `converse` just echoes it.
+- **`thread_id` = conversation** (the checkpointer key) — each visitor session uses a unique
+  one; reusing it accumulates prior turns by design.
+- **Traced end-to-end:** streaming goes through `tracing.traced_stream`, which flushes in a
+  `finally` even on client disconnect.
+- **Deferred:** auth (Cognito) + quotas at Step 11; the actual Lambda/Function-URL/CloudFront
+  deploy at Step 10. This step is the local, streaming service + the LWA image.
+- **Rejected:** Mangum (can't stream, §5); buffering the full answer before responding
+  (kills the streaming UX §6 wants).

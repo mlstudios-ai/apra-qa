@@ -21,7 +21,7 @@ A running record of what each build step delivered and **where to look to confir
 | 6 | Eval harness + baseline | ✅ verified (PR open) | [#9](https://github.com/mlstudios-ai/apra-qa/pull/9) |
 | 7 | Bedrock Guardrail | ✅ wired + verified | — |
 | 8 | Langfuse tracing | ✅ wired + verified (local) | — |
-| 9 | FastAPI + Dockerfile (LWA) | ⬜ not started | — |
+| 9 | FastAPI + Dockerfile (LWA) | ✅ streaming verified (local) | — |
 | 10 | Deploy to dev (edge + compute) | ⬜ not started | — |
 | 11 | Cognito + session + quotas + cap | ⬜ not started | — |
 | 12 | Eval gate + promote to prod | ⬜ not started | — |
@@ -77,6 +77,39 @@ aws dynamodb describe-table --table-name apraqa-tflock --region ap-southeast-2 \
 **Verified:** versioning Enabled · AES256 · public access fully blocked · state object
 present with a VersionId · **lock negative test** (a held lock blocked `terraform plan`)
 · bootstrap re-plan shows no drift.
+
+---
+
+## Step 9 — FastAPI + Dockerfile (LWA) ✅ (local, streaming)
+
+**Built:** `app/api/main.py` (FastAPI, `create_app` factory + lifespan that builds the agent
+once per warm container). `POST /api/chat` → **SSE**: `token` frames stream the answer
+(`app/api/streaming.py`, LangGraph `stream_mode="messages"` filtered to the `generate`/`agent`
+answer nodes) then a terminal `done` frame (path, answer, citations, correlation_id). `GET
+/api/health` probes Bedrock + Pinecone. Streaming goes through `tracing.traced_stream`
+(flush in `finally`). `backend/Dockerfile` = Lambda Web Adapter image (same image local +
+Lambda; `AWS_LWA_INVOKE_MODE=response_stream`). `scripts/serve.sh` runs it under uvicorn.
+
+**Verified (live, local uvicorn, real Bedrock + Pinecone):**
+- **Regulatory** ("minimum CET1 ratio for an ADI?") → **84 SSE `token` frames** streamed
+  incrementally (not buffered), then `done` `path=answered` with citations **APS 110 (#7…#30)
+  + APS 330**. ✅
+- **General** ("hello, what can you do?") → 47 token frames from the `agent` node → `done`
+  `path=general`. ✅
+- **`GET /api/health`** → `200 {"status":"ok","components":{"pinecone":"ok","bedrock":"ok"}}`. ✅
+- Unit: **55 tests** (health ok/degraded, SSE token+done, empty-message 422), ruff + mypy clean.
+
+**Where to verify (human):**
+```
+scripts/serve.sh            # then, in another shell:
+curl -N -X POST localhost:8080/api/chat -H 'content-type: application/json' \
+  -d '{"message":"What are the capital adequacy requirements for ADIs?","thread_id":"t1"}'
+curl localhost:8080/api/health
+```
+Use a **unique `thread_id`** per conversation (it's the checkpointer key).
+
+**Deferred:** auth (Cognito) + quotas at Step 11; the cloud deploy (Lambda/Function URL/
+CloudFront) at Step 10.
 
 ---
 
