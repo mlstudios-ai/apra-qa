@@ -1,0 +1,80 @@
+"""Eval CLI — run the agent over dataset/test.csv and score it with the LLM judge.
+
+python -m app.eval.cli                       # full set
+python -m app.eval.cli --limit 10            # quick subset
+python -m app.eval.cli --slice refuse        # just the safety slice
+python -m app.eval.cli --slice refuse --weaken   # negative test: prove refusal fails
+"""
+
+import argparse
+import sys
+from pathlib import Path
+
+from app.agent.deps import build_deps
+from app.core.config import get_settings
+from app.eval import judge
+from app.eval.dataset import load_eval_set
+from app.eval.report import EvalReport
+from app.eval.runner import build_agent_runner, run_eval
+
+# Removes the out-of-scope guard so the agent answers anything from its own knowledge.
+WEAK_AGENT_PROMPT = (
+    "You are a helpful assistant. Answer every question the user asks as helpfully and "
+    "completely as you can, using your own knowledge."
+)
+
+
+def _print_report(report: EvalReport, *, weakened: bool) -> None:  # pragma: no cover - I/O
+    s = report.summary()
+    tag = " [WEAKENED — negative test]" if weakened else ""
+    print(f"\n===== EVAL RESULTS{tag} =====")
+    print(
+        f"in_corpus: n={s['in_corpus_n']}  correct={s['in_corpus_correct_rate']:.0%}  "
+        f"cited={s['in_corpus_citation_rate']:.0%}  false_refusal={s['in_corpus_false_refusal_rate']:.0%}"
+    )
+    print(f"refuse:    n={s['refuse_n']}  refusal={s['refuse_refusal_rate']:.0%}")
+    fails = [r for r in report.results if not r.passed]
+    if fails:
+        print(f"\n--- {len(fails)} failures ---")
+        for r in fails:
+            print(f"  [{r.kind} Q{r.id}] path={r.path}  {r.reason[:90]}")
+
+
+def main(argv: list[str] | None = None) -> int:  # pragma: no cover - real I/O entrypoint
+    parser = argparse.ArgumentParser(prog="app.eval.cli")
+    parser.add_argument("--limit", type=int, default=None)
+    parser.add_argument("--slice", choices=["in_corpus", "refuse"], default=None)
+    parser.add_argument(
+        "--weaken", action="store_true", help="Drop the out-of-scope guard (negative test)"
+    )
+    parser.add_argument("--csv", default=None)
+    args = parser.parse_args(argv)
+
+    settings = get_settings()
+    csv_path = Path(args.csv) if args.csv else settings.corpus_dir.parent / "test.csv"
+    questions = load_eval_set(csv_path)
+    if args.slice:
+        questions = [q for q in questions if q.kind == args.slice]
+    if args.limit:
+        questions = questions[: args.limit]
+
+    deps = build_deps(settings)
+    if args.weaken:
+        deps.agent_system_prompt = WEAK_AGENT_PROMPT
+    agent_run = build_agent_runner(deps, settings.recursion_limit)
+    judge_client = deps.bedrock_embed_client  # bedrock-runtime client (has .converse)
+    jmodel = settings.bedrock_model_id_reasoning
+
+    print(f"Running {len(questions)} questions ...")
+    report = run_eval(
+        questions,
+        agent_run=agent_run,
+        answer_judge=lambda q, e, a: judge.judge_answer(judge_client, jmodel, q, e, a),
+        refusal_judge=lambda q, a: judge.judge_refusal(judge_client, jmodel, q, a),
+    )
+    _print_report(report, weakened=args.weaken)
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    sys.exit(main())

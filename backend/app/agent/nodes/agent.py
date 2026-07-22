@@ -14,6 +14,8 @@ from app.agent.state import AgentState
 
 
 def agent_node(state: AgentState, deps: Any) -> dict[str, Any]:  # noqa: ANN401
-    system = SystemMessage(content=prompts.load("agent_system"))
+    # deps may override the system prompt (used by the eval's --weaken negative test).
+    system_text = getattr(deps, "agent_system_prompt", None) or prompts.load("agent_system")
+    system = SystemMessage(content=system_text)
     ai = deps.fast_llm.invoke([system, *state["messages"]])
     return {"messages": [ai], "query": last_human_text(state["messages"])}
