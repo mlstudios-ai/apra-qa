@@ -32,3 +32,15 @@ variable "deployer_role_arn" {
   type        = string
   default     = ""
 }
+
+variable "github_repo" {
+  description = "GitHub repo (owner/name) whose Actions workflows may assume the CI role via OIDC."
+  type        = string
+  default     = "mlstudios-ai/apra-qa"
+}
+
+variable "create_github_oidc_provider" {
+  description = "Create the GitHub Actions OIDC provider. Default false reuses an existing one (this shared account already has it); a fork whose account lacks one sets true."
+  type        = bool
+  default     = false
+}
