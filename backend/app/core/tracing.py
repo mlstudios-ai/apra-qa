@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Iterator
 from typing import Any
 
 from app.core.config import Settings
@@ -105,5 +106,50 @@ def traced_invoke(
             root.update(metadata=outcome_metadata(result))
             root.set_trace_io(input={"query": graph_input}, output={"answer": result.get("answer")})
         return result, correlation_id
+    finally:
+        client.flush()
+
+
+def traced_stream(
+    graph: Any,
+    graph_input: dict[str, Any],
+    config: dict[str, Any],
+    *,
+    settings: Settings,
+    session_id: str,
+    user_id: str,
+    correlation_id: str,
+) -> Iterator[Any]:  # pragma: no cover - real I/O wiring
+    """Stream the graph (``stream_mode="messages"``) inside a Langfuse trace.
+
+    Yields raw ``(message_chunk, metadata)`` tuples for the caller to filter/format. The
+    trace metadata is set from the final checkpointed state after the stream drains, and
+    ``flush()`` runs in a ``finally`` (the Lambda gotcha) — so it fires even if the client
+    disconnects mid-stream.
+    """
+    if not tracing_enabled(settings):
+        yield from graph.stream(graph_input, config=config, stream_mode="messages")
+        return
+
+    from langfuse import propagate_attributes
+    from langfuse.langchain import CallbackHandler
+
+    client = get_langfuse(settings)
+    handler = CallbackHandler()
+    cfg = {**config, "callbacks": [*config.get("callbacks", []), handler]}
+    try:
+        with client.start_as_current_observation(name="agent-run", as_type="span") as root:
+            logger.info(
+                "trace started",
+                extra={"correlation_id": correlation_id, "trace_id": client.get_current_trace_id()},
+            )
+            with propagate_attributes(
+                session_id=session_id,
+                user_id=user_id,
+                trace_name="apra-agent",
+                metadata={"correlation_id": correlation_id},
+            ):
+                yield from graph.stream(graph_input, config=cfg, stream_mode="messages")
+            root.update(metadata=outcome_metadata(graph.get_state(cfg).values))
     finally:
         client.flush()
