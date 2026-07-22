@@ -26,3 +26,9 @@ variable "budget_monthly_usd" {
   type        = number
   default     = 30
 }
+
+variable "deployer_role_arn" {
+  description = "ARN of the Terraform provisioning role to assume (created by scripts/bootstrap-deployer-role.sh). Empty = use ambient credentials (fork opt-out)."
+  type        = string
+  default     = ""
+}
