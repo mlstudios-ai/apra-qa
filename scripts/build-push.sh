@@ -33,7 +33,10 @@ else
 fi
 
 echo "==> docker build (linux/arm64) ${REPO_URL}:${TAG}"
-docker build --platform linux/arm64 -t "${REPO_URL}:${TAG}" "$REPO_ROOT/backend"
+# --provenance/--sbom off: attestations turn the push into an OCI image index, which
+# Lambda's CreateFunction rejects ("image manifest ... media type not supported").
+docker build --platform linux/arm64 --provenance=false --sbom=false \
+  -t "${REPO_URL}:${TAG}" "$REPO_ROOT/backend"
 
 echo "==> login + push"
 aws ecr get-login-password --region "$AWS_REGION" \
