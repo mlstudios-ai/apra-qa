@@ -22,7 +22,7 @@ A running record of what each build step delivered and **where to look to confir
 | 7 | Bedrock Guardrail | ✅ wired + verified | — |
 | 8 | Langfuse tracing | ✅ wired + verified (local) | — |
 | 9 | FastAPI + Dockerfile (LWA) | ✅ streaming verified (local) | — |
-| 10 | Deploy to dev (edge + compute) | ⬜ not started | — |
+| 10 | Deploy to dev (edge + compute) | ✅ applied + verified (PR open) | — |
 | 11 | Cognito + session + quotas + cap | ⬜ not started | — |
 | 12 | Eval gate + promote to prod | ⬜ not started | — |
 | 13 | Alarms, dashboard, runbook, DR | ⬜ not started | — |
@@ -80,7 +80,44 @@ present with a VersionId · **lock negative test** (a held lock blocked `terrafo
 
 ---
 
-## Step 10 — Deploy to dev (edge + compute) 🔨 IN PROGRESS — PLAN CLEAN, NOT APPLIED
+## Step 10 — Deploy to dev (edge + compute) ✅ APPLIED + VERIFIED LIVE (2026-07-23)
+
+**Live at https://apraqa.mlstudios.ai** (subdomain changed apra→apraqa mid-step: prefix
+consistency + avoids reading as APRA-affiliated).
+
+**Verified (all through the real edge):**
+- `GET /api/health` → `200 {"pinecone":"ok","bedrock":"ok"}` over the custom domain ✅
+- Streaming through CloudFront is incremental: status frame 0.16s, **first token 3.1s**,
+  424 tokens over ~24s, terminal `done` ✅
+- **Negative test:** direct Function URL → **403** (AWS_IAM + OAC only) ✅
+- **Alias rollback drill:** `live`→v1 → logs show `Version: 1` invocations (v1's own
+  startup crash, observably different) → `live`→v2 → healthy. Rollback is an alias move,
+  proven ✅
+- `scripts/smoke.sh` encodes all three checks (reused by deploy.yml at Step 12).
+
+**Live-fire findings (each now fixed in code/TF + tests where applicable):**
+1. Docker provenance/sbom attestations → OCI image index → Lambda `CreateFunction`
+   rejects it. `build-push.sh` passes `--provenance=false --sbom=false`.
+2. Lambda has no `.env`: config-default Pinecone index (`apraqa-standards`, stale) →
+   startup crash 404. Index/namespace now explicit Lambda env vars; default corrected.
+3. **CloudFront OAC on a Function URL needs BOTH grants** — `lambda:InvokeFunctionUrl`
+   AND `lambda:InvokeFunction` (AWS docs give both; URL-only ⇒ every request 403s).
+4. **OAC + POST requires the client to send `x-amz-content-sha256`** (SHA-256 of body) —
+   Lambda rejects unsigned payloads. smoke.sh + chat.py send it; **the Step-14 frontend
+   must too** (Web Crypto).
+5. Deploy flow must move the `live` alias after apply (`ignore_changes` keeps TF off it);
+   deploy.yml owns this at Step 12.
+
+**Where to verify (human):**
+```
+curl https://apraqa.mlstudios.ai/api/health
+scripts/chat.py https://apraqa.mlstudios.ai      # live conversation
+scripts/smoke.sh                                  # all three checks
+aws lambda get-alias --function-name apraqa-dev-api --name live   # current version
+```
+Console: CloudFront → distribution (aliases apraqa.mlstudios.ai, 2 origins w/ OAC);
+Lambda → apraqa-dev-api (alias live, concurrency 2); DynamoDB → apraqa-dev-checkpoints;
+Secrets Manager → apraqa-dev-app; Route53 → apraqa records only.
 
 **As of 2026-07-23, branch `step-10-deploy-dev` (3 commits, tree clean):**
 - `722e3e5` — app: `DynamoDBSaver` (own impl; community pkg stale at langgraph 0.2.x),

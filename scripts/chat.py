@@ -10,6 +10,7 @@ questions ("do those include the buffer?") resolve against earlier turns.
 Ctrl-C or an empty line to exit.
 """
 
+import hashlib
 import json
 import sys
 import time
@@ -25,10 +26,16 @@ RESET = "\033[0m"
 
 
 def turn(message: str) -> None:
+    body = json.dumps({"message": message, "thread_id": THREAD}).encode()
     req = urllib.request.Request(
         f"{BASE}/api/chat",
-        data=json.dumps({"message": message, "thread_id": THREAD}).encode(),
-        headers={"content-type": "application/json"},
+        data=body,
+        headers={
+            "content-type": "application/json",
+            # Required through CloudFront OAC: Lambda rejects unsigned POST payloads,
+            # so the client sends the body hash for CloudFront's SigV4. Harmless locally.
+            "x-amz-content-sha256": hashlib.sha256(body).hexdigest(),
+        },
         method="POST",
     )
     t0 = time.time()

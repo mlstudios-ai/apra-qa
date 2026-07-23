@@ -26,8 +26,12 @@ echo "==> [2/3] streaming: POST ${APP_URL}/api/chat"
 # incremental proof is the CloudFront read timeout + LWA response_stream config, but a
 # missing done or zero tokens fails hard here).
 BODY='{"message":"What are the minimum capital ratios under APS 110?","thread_id":"smoke-'"$(date +%s)"'"}'
+# OAC + POST: Lambda rejects unsigned payloads, so the CLIENT must send the body's
+# SHA-256 in x-amz-content-sha256 for CloudFront's SigV4 to validate (AWS docs, found
+# live at Step 10). GETs need nothing. The frontend must do the same (Web Crypto).
+BODY_SHA="$(printf '%s' "$BODY" | python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')"
 STREAM="$(curl -sN --no-buffer --max-time 90 -X POST "${APP_URL}/api/chat" \
-  -H 'content-type: application/json' -d "$BODY")"
+  -H 'content-type: application/json' -H "x-amz-content-sha256: ${BODY_SHA}" -d "$BODY")"
 TOKENS="$(printf '%s' "$STREAM" | grep -c '^event: token' || true)"
 printf '%s' "$STREAM" | grep -q '^event: done' || { echo "FAIL: no done frame"; exit 1; }
 [ "$TOKENS" -gt 0 ] || { echo "FAIL: no token frames"; exit 1; }
