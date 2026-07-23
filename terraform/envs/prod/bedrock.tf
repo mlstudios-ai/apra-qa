@@ -5,7 +5,7 @@
 # disabled silently; see docs/ACCEPTED_RISKS.md).
 
 resource "aws_bedrock_guardrail" "this" {
-  name        = "${var.name_prefix}-guardrail"
+  name        = "${var.name_prefix}-${var.environment}-guardrail"
   description = "Contextual grounding + denied advice + prompt-attack + PII for APRA-QA."
 
   # Fixed messages returned when the guardrail intervenes. The app maps an intervention
