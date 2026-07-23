@@ -11,6 +11,7 @@ from app.agent.nodes.generate import generate_node
 from app.agent.nodes.guardrail import guardrail_node
 from app.agent.nodes.refuse import refuse_node
 from app.agent.nodes.reorder import reorder_node
+from app.agent.nodes.retrieve import retrieve_node
 from app.agent.state import AgentState, turn_reset
 from app.core.guardrail import GuardrailVerdict
 from app.models.retrieval import Citation, RetrievedChunk
@@ -219,3 +220,37 @@ def test_agent_node_heals_thread_with_dangling_tool_call() -> None:
     assert tool_results == {"call_1", "call_2"}  # LLM saw a well-formed history
     synthetic = [m for m in llm.seen if isinstance(m, ToolMessage) and m.tool_call_id == "call_2"]
     assert llm.seen.index(synthetic[0]) == llm.seen.index(poisoned[1]) + 1  # right after its AI msg
+
+
+def test_retrieve_node_refuses_on_input_guardrail_intervention() -> None:
+    # §10 split: advice-seeking is screened on the QUESTION, before any retrieval or
+    # model spend. The refuse-shaped update routes to guardrail_blocked.
+    from app.core.guardrail import GuardrailVerdict
+
+    deps = SimpleNamespace(
+        input_guardrail=lambda q: GuardrailVerdict(
+            grounded=False, action="GUARDRAIL_INTERVENED", reason="denied_topic"
+        ),
+        index=None,  # retrieval must never be reached
+    )
+    out = retrieve_node({"messages": [HumanMessage(content="should my bank hold more?")]}, deps)
+    assert out["retrieved"] == []
+    assert out["grounded"] is False
+    assert out["guardrail_reason"] == "input:denied_topic"
+
+
+def test_retrieve_node_skips_screen_when_unconfigured() -> None:
+    # None => no input screening (local fallback) — retrieval proceeds (fails here on the
+    # fake index sentinel, proving it got past the screen).
+    deps = SimpleNamespace(
+        input_guardrail=None,
+        index=None,
+        bedrock_embed_client=None,
+        settings=SimpleNamespace(
+            bedrock_embed_model_id="m", pinecone_namespace="v1", retrieval_top_k=1
+        ),
+    )
+    try:
+        retrieve_node({"messages": [HumanMessage(content="q")]}, deps)
+    except AttributeError:
+        pass  # reached retrieve_chunks with the None index — screen was skipped

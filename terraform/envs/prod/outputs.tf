@@ -57,3 +57,13 @@ output "web_bucket" {
   description = "S3 bucket for the static frontend (Step 14 uploads here)."
   value       = aws_s3_bucket.web.id
 }
+
+output "input_guardrail_id" {
+  description = "Input-side guardrail id (BEDROCK_INPUT_GUARDRAIL_ID)."
+  value       = aws_bedrock_guardrail.input.guardrail_id
+}
+
+output "input_guardrail_version" {
+  description = "Input-side guardrail published version (BEDROCK_INPUT_GUARDRAIL_VERSION)."
+  value       = aws_bedrock_guardrail_version.input.version
+}

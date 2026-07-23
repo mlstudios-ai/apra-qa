@@ -130,6 +130,8 @@ jobs:
           [ -z "$GATE_MIN_REFUSE_REFUSAL_RATE" ] && unset GATE_MIN_REFUSE_REFUSAL_RATE
           export BEDROCK_GUARDRAIL_ID="$(scripts/tf.sh dev output -raw guardrail_id)"
           export BEDROCK_GUARDRAIL_VERSION="$(scripts/tf.sh dev output -raw guardrail_version)"
+          export BEDROCK_INPUT_GUARDRAIL_ID="$(scripts/tf.sh dev output -raw input_guardrail_id)"
+          export BEDROCK_INPUT_GUARDRAIL_VERSION="$(scripts/tf.sh dev output -raw input_guardrail_version)"
           scripts/eval.sh --gate
 
   deploy_prod:

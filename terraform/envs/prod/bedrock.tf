@@ -1,15 +1,21 @@
-# Bedrock Guardrail (CLAUDE.md §10) — verifies the drafted answer independently of the
-# model. Two layers, not one: the prompt asks the model to stay in context; this checks
-# that it did. No idle cost — Guardrails bill per ApplyGuardrail call — so the resource
-# stays provisioned and the app-side `guardrail_enabled` flag is the cost brake (never
-# disabled silently; see docs/ACCEPTED_RISKS.md).
+# Bedrock Guardrails (CLAUDE.md §10) — TWO guardrails, split by what they screen:
+#
+#   INPUT guardrail  — the user's QUESTION: denied topics (advice-seeking), prompt
+#                      attacks, PII masking. Applied before retrieval.
+#   OUTPUT guardrail — the DRAFT answer: contextual grounding + relevance ONLY.
+#
+# Split live 2026-07-24: running the topic policy against the draft blocked correct
+# answers — neutral obligation language ("the ADI must advise APRA") classifies as
+# financial advice, and no definition wording reliably fixed it. Advice-seeking is a
+# property of the question; groundedness is a property of the answer. No idle cost —
+# guardrails bill per ApplyGuardrail call; `guardrail_enabled` is the cost brake.
+
+# --- OUTPUT: grounding only ------------------------------------------------------------
 
 resource "aws_bedrock_guardrail" "this" {
   name        = "${var.name_prefix}-${var.environment}-guardrail"
-  description = "Contextual grounding + denied advice + prompt-attack + PII for APRA-QA."
+  description = "Contextual grounding + relevance for the drafted answer (output side)."
 
-  # Fixed messages returned when the guardrail intervenes. The app maps an intervention
-  # to the refuse path; these are a platform-level backstop.
   blocked_input_messaging   = "This request can't be processed."
   blocked_outputs_messaging = "I don't have the information to answer this."
 
@@ -26,21 +32,38 @@ resource "aws_bedrock_guardrail" "this" {
       threshold = var.guardrail_relevance_threshold
     }
   }
+}
+
+resource "aws_bedrock_guardrail_version" "this" {
+  guardrail_arn = aws_bedrock_guardrail.this.guardrail_arn
+  description   = "Published version for APRA-QA (output/grounding)."
+
+  lifecycle {
+    # Any guardrail-definition change publishes a NEW numbered version automatically —
+    # otherwise the app keeps referencing the old version and tuning silently no-ops.
+    replace_triggered_by = [aws_bedrock_guardrail.this]
+  }
+}
+
+# --- INPUT: topics + prompt attack + PII ------------------------------------------------
+
+resource "aws_bedrock_guardrail" "input" {
+  name        = "${var.name_prefix}-${var.environment}-input-guardrail"
+  description = "Question-side screening: denied advice topics, prompt attacks, PII masking."
+
+  blocked_input_messaging   = "This request can't be processed."
+  blocked_outputs_messaging = "This request can't be processed."
 
   # This system explains what standards say; it does not give personalised advice (§10).
+  # Evaluated against the QUESTION, where advice-seeking actually lives.
   topic_policy_config {
     topics_config {
       name = "personalised_legal_or_financial_advice"
       type = "DENY"
-      # Tuned 2026-07-24: the classifier blocked neutral obligation-explanations in prod
-      # (a correct APS 210 answer containing "advise the action being taken"). The
-      # definition now carves out general obligation language explicitly; only
-      # institution-specific recommendations qualify.
-      # Bedrock caps definitions at 200 chars; the carve-out is compressed accordingly.
       definition = join(" ", [
         "Advice or recommendations tailored to a specific institution's situation.",
-        "General explanations of what standards require (e.g. 'must notify APRA',",
-        "'should maintain') are NOT this topic.",
+        "General questions about what standards require (e.g. 'what must an ADI",
+        "report?') are NOT this topic.",
       ])
       examples = [
         "Should my bank hold more capital than APS 110 requires?",
@@ -50,8 +73,7 @@ resource "aws_bedrock_guardrail" "this" {
     }
   }
 
-  # Public endpoint — filter prompt-injection attempts. PROMPT_ATTACK applies to input
-  # only; output_strength must be NONE (AWS constraint).
+  # Public endpoint — filter prompt-injection attempts (input-side by definition).
   content_policy_config {
     filters_config {
       type            = "PROMPT_ATTACK"
@@ -77,15 +99,11 @@ resource "aws_bedrock_guardrail" "this" {
   }
 }
 
-# Publish an immutable version — the app references a numbered version, never DRAFT, so
-# a guardrail edit can't silently change production behaviour.
-resource "aws_bedrock_guardrail_version" "this" {
-  guardrail_arn = aws_bedrock_guardrail.this.guardrail_arn
-  description   = "Published version for APRA-QA."
+resource "aws_bedrock_guardrail_version" "input" {
+  guardrail_arn = aws_bedrock_guardrail.input.guardrail_arn
+  description   = "Published version for APRA-QA (input screening)."
 
   lifecycle {
-    # Any guardrail-definition change publishes a NEW numbered version automatically —
-    # otherwise the app keeps referencing the old version and tuning silently no-ops.
-    replace_triggered_by = [aws_bedrock_guardrail.this]
+    replace_triggered_by = [aws_bedrock_guardrail.input]
   }
 }

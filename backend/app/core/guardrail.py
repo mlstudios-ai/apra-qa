@@ -90,3 +90,18 @@ def apply_guardrail(  # pragma: no cover - real Bedrock I/O
         ],
     )
     return parse_guardrail_response(resp)
+
+
+def apply_input_guardrail(
+    client: Any, guardrail_id: str, version: str, *, query: str
+) -> GuardrailVerdict:  # pragma: no cover - thin wire call; parse is unit-tested
+    """Screen the USER QUESTION (source=INPUT): denied advice topics, prompt attacks,
+    PII masking. Runs before retrieval — an intervention refuses without any model or
+    retrieval spend."""
+    resp = client.apply_guardrail(
+        guardrailIdentifier=guardrail_id,
+        guardrailVersion=version,
+        source="INPUT",
+        content=[{"text": {"text": query}}],
+    )
+    return parse_guardrail_response(resp)

@@ -42,13 +42,15 @@ resource "aws_lambda_function" "api" {
   environment {
     # Non-secret configuration only (§2.8) — secrets come from Secrets Manager at runtime.
     variables = {
-      APP_ENV                   = var.environment
-      AWS_LWA_INVOKE_MODE       = "response_stream"
-      BEDROCK_REGION            = var.aws_region
-      BEDROCK_GUARDRAIL_ID      = aws_bedrock_guardrail.this.guardrail_id
-      BEDROCK_GUARDRAIL_VERSION = aws_bedrock_guardrail_version.this.version
-      DDB_CHECKPOINTER_TABLE    = aws_dynamodb_table.checkpointer.name
-      SECRETS_MANAGER_SECRET_ID = aws_secretsmanager_secret.app.id
+      APP_ENV                         = var.environment
+      AWS_LWA_INVOKE_MODE             = "response_stream"
+      BEDROCK_REGION                  = var.aws_region
+      BEDROCK_GUARDRAIL_ID            = aws_bedrock_guardrail.this.guardrail_id
+      BEDROCK_GUARDRAIL_VERSION       = aws_bedrock_guardrail_version.this.version
+      BEDROCK_INPUT_GUARDRAIL_ID      = aws_bedrock_guardrail.input.guardrail_id
+      BEDROCK_INPUT_GUARDRAIL_VERSION = aws_bedrock_guardrail_version.input.version
+      DDB_CHECKPOINTER_TABLE          = aws_dynamodb_table.checkpointer.name
+      SECRETS_MANAGER_SECRET_ID       = aws_secretsmanager_secret.app.id
       # Explicit: the deployed Lambda has no .env; a wrong default here cost a debug
       # cycle (app crashed on startup with the config-default index name).
       PINECONE_INDEX_NAME  = var.pinecone_index_name

@@ -87,6 +87,11 @@ class Settings(BaseSettings):
     bedrock_guardrail_id: str = ""  # `scripts/tf.sh dev output guardrail_id`
     bedrock_guardrail_version: str = "1"  # published version; never DRAFT in prod
     bedrock_guardrail_region: str = ""  # where TF created it; defaults to aws_region
+    # Input-side guardrail (question screening: denied topics / prompt attack / PII).
+    # Split from the grounding guardrail 2026-07-24 — topics on the DRAFT false-positived
+    # on obligation language. Empty => input screening skipped (local dev fallback).
+    bedrock_input_guardrail_id: str = ""
+    bedrock_input_guardrail_version: str = "1"
 
     # --- Langfuse tracing (§7) — one trace per request, one span per node ---
     langfuse_enabled: bool = True  # off => no tracing; the agent still runs

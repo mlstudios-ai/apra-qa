@@ -58,7 +58,7 @@ data "aws_iam_policy_document" "api_lambda" {
   statement {
     sid       = "Guardrail"
     actions   = ["bedrock:ApplyGuardrail"]
-    resources = [aws_bedrock_guardrail.this.guardrail_arn]
+    resources = [aws_bedrock_guardrail.this.guardrail_arn, aws_bedrock_guardrail.input.guardrail_arn]
   }
 
   # Conversation state — the checkpointer table only.
