@@ -233,7 +233,21 @@ def test_retrieve_node_refuses_on_input_guardrail_intervention() -> None:
         ),
         index=None,  # retrieval must never be reached
     )
-    out = retrieve_node({"messages": [HumanMessage(content="should my bank hold more?")]}, deps)
+    # The guardrail must see the ORIGINAL advice-framed message, not a condensed query.
+    captured = {}
+
+    def screen(text: str) -> "GuardrailVerdict":
+        captured["text"] = text
+        return GuardrailVerdict(
+            grounded=False, action="GUARDRAIL_INTERVENED", reason="denied_topic"
+        )
+
+    deps.input_guardrail = screen
+    out = retrieve_node(
+        {"messages": [HumanMessage(content="should my bank hold more than APS 110 requires?")]},
+        deps,
+    )
+    assert captured["text"] == "should my bank hold more than APS 110 requires?"
     assert out["retrieved"] == []
     assert out["grounded"] is False
     assert out["guardrail_reason"] == "input:denied_topic"
