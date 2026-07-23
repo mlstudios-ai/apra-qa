@@ -15,7 +15,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_URL="${1:-$("$SCRIPT_DIR/tf.sh" dev output -raw app_url)}"
 FUNCTION_URL="${2:-$("$SCRIPT_DIR/tf.sh" dev output -raw function_url)}"
 
-echo "==> [1/3] health: ${APP_URL}/api/health"
+echo "==> [1/4] health: ${APP_URL}/api/health"
 HEALTH="$(curl -sf --max-time 30 "${APP_URL}/api/health")"
 echo "    ${HEALTH}"
 echo "$HEALTH" | grep -q '"status":"ok"' || { echo "FAIL: health not ok"; exit 1; }

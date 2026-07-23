@@ -23,7 +23,7 @@ A running record of what each build step delivered and **where to look to confir
 | 8 | Langfuse tracing | ✅ wired + verified (local) | — |
 | 9 | FastAPI + Dockerfile (LWA) | ✅ streaming verified (local) | — |
 | 10 | Deploy to dev (edge + compute) | ✅ applied + verified (PR open) | — |
-| 11 | Cognito + session + quotas + cap | ⬜ not started | — |
+| 11 | Cognito + session + quotas + cap | ✅ applied + verified (PR open) | — |
 | 12 | Eval gate + promote to prod | ⬜ not started | — |
 | 13 | Alarms, dashboard, runbook, DR | ⬜ not started | — |
 | 14 | Next.js frontend | ⬜ not started | — |
@@ -77,6 +77,39 @@ aws dynamodb describe-table --table-name apraqa-tflock --region ap-southeast-2 \
 **Verified:** versioning Enabled · AES256 · public access fully blocked · state object
 present with a VersionId · **lock negative test** (a held lock blocked `terraform plan`)
 · bootstrap re-plan shows no drift.
+
+---
+
+## Step 11 — Cognito + session + quotas + global cap ✅ APPLIED + VERIFIED LIVE (2026-07-23)
+
+**Built:** closed Cognito pool + client + demo user (password NEVER in TF state —
+`scripts/setup-demo-user.sh` generates → sets permanent → merges into the app secret,
+assuming the deployer role); `POST /api/session` server-side AdminInitiateAuth (§12);
+enforcement chain on chat: JWT verify (RS256 vs pool JWKS, cached) → **global daily cap
+read BEFORE any model call** (§13) → atomic session-quota decrement (50/24h TTL) → run →
+estimated spend + §17 audit record. Quota/audit tables `prevent_destroy`; audit has PITR
+and the runtime role can only APPEND to it. Threads namespaced to the session id.
+
+**Verified (live through the edge):**
+- Session issues token + server session id + quota — **response carries no credentials** ✅
+- Authed streaming works; **unauthed chat → 401**; direct Function URL → 403 ✅
+- Quota decrements live (50 → 49 in the `done` payload) ✅
+- **THE cap drill (§13):** forced today's counter to $5.01 → `/api/session` 429 and an
+  *authed* chat 429 `demo_limit_reached` with zero model invocation (unit tripwire test
+  proves the ordering; live test proves the deployed wiring) → counter reset → recovery ✅
+
+**Live-fire finding:** CloudFront OAC **owns the Authorization header** on a Function URL
+origin (signing=always replaces the viewer's value with SigV4) — a Bearer token never
+arrives. App auth rides `X-Auth-Token`; Authorization still honoured locally. The Step-14
+frontend must use `X-Auth-Token` too.
+
+**Where to verify (human):**
+```
+scripts/chat.py https://apraqa.mlstudios.ai   # header shows questions available; quota= after each turn
+scripts/smoke.sh                              # health/session/authed-stream/401+403
+aws dynamodb scan --table-name apraqa-dev-audit --max-items 3   # audit records
+```
+Console: Cognito → apraqa-dev pool (demo user); DynamoDB → apraqa-dev-quota / -audit.
 
 ---
 
