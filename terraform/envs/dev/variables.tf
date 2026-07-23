@@ -74,6 +74,18 @@ variable "app_subdomain" {
   default     = "apraqa"
 }
 
+variable "pinecone_index_name" {
+  description = "Pinecone index holding the ingested corpus (Step 4)."
+  type        = string
+  default     = "apraqa"
+}
+
+variable "pinecone_namespace" {
+  description = "Pinecone namespace within the index."
+  type        = string
+  default     = "v1"
+}
+
 variable "guardrail_grounding_threshold" {
   description = "Bedrock contextual-grounding threshold (0-1): drafts scoring below are blocked as ungrounded => refuse. Tuned against the eval set (docs/MODEL_CARD.md)."
   type        = number

@@ -49,8 +49,12 @@ resource "aws_lambda_function" "api" {
       BEDROCK_GUARDRAIL_VERSION = aws_bedrock_guardrail_version.this.version
       DDB_CHECKPOINTER_TABLE    = aws_dynamodb_table.checkpointer.name
       SECRETS_MANAGER_SECRET_ID = aws_secretsmanager_secret.app.id
-      LANGFUSE_ENVIRONMENT      = var.environment
-      LOG_LEVEL                 = "INFO"
+      # Explicit: the deployed Lambda has no .env; a wrong default here cost a debug
+      # cycle (app crashed on startup with the config-default index name).
+      PINECONE_INDEX_NAME  = var.pinecone_index_name
+      PINECONE_NAMESPACE   = var.pinecone_namespace
+      LANGFUSE_ENVIRONMENT = var.environment
+      LOG_LEVEL            = "INFO"
     }
   }
 
@@ -77,8 +81,10 @@ resource "aws_lambda_function_url" "api" {
   invoke_mode        = "RESPONSE_STREAM" # §5: streaming through LWA
 }
 
-# Only CloudFront (via OAC, SigV4) may invoke the Function URL.
-resource "aws_lambda_permission" "cloudfront_invoke" {
+# Only CloudFront (via OAC, SigV4) may invoke the Function URL. TWO grants required —
+# the AWS docs' example gives both, and empirically the URL returns 403 with only
+# InvokeFunctionUrl (found live at Step 10; RESPONSE_STREAM invokes need InvokeFunction).
+resource "aws_lambda_permission" "cloudfront_invoke_url" {
   statement_id           = "AllowCloudFrontOAC"
   action                 = "lambda:InvokeFunctionUrl"
   function_name          = aws_lambda_function.api.function_name
@@ -86,4 +92,13 @@ resource "aws_lambda_permission" "cloudfront_invoke" {
   principal              = "cloudfront.amazonaws.com"
   source_arn             = aws_cloudfront_distribution.app.arn
   function_url_auth_type = "AWS_IAM"
+}
+
+resource "aws_lambda_permission" "cloudfront_invoke_function" {
+  statement_id  = "AllowCloudFrontInvokeFunction"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.api.function_name
+  qualifier     = aws_lambda_alias.live.name
+  principal     = "cloudfront.amazonaws.com"
+  source_arn    = aws_cloudfront_distribution.app.arn
 }

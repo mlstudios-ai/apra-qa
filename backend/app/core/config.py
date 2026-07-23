@@ -46,7 +46,7 @@ class Settings(BaseSettings):
 
     # --- Pinecone ---
     pinecone_api_key: str = ""
-    pinecone_index_name: str = "apraqa-standards"
+    pinecone_index_name: str = "apraqa"  # the Step-4 index (2,430 vectors, ns v1)
     pinecone_namespace: str = "v1"
     pinecone_cloud: str = "aws"
     # NOT ap-southeast-2 on purpose: Pinecone serverless offers only us-east-1 / us-west-2 /
