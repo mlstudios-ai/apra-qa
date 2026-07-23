@@ -41,7 +41,7 @@ BODY='{"message":"What are the minimum capital ratios under APS 110?","thread_id
 # live at Step 10). GETs need nothing. The frontend must do the same (Web Crypto).
 BODY_SHA="$(printf '%s' "$BODY" | python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')"
 AUTH_ARGS=()
-[ -n "$TOKEN" ] && AUTH_ARGS=(-H "authorization: Bearer ${TOKEN}")
+[ -n "$TOKEN" ] && AUTH_ARGS=(-H "x-auth-token: ${TOKEN}")  # OAC owns Authorization
 STREAM="$(curl -sN --no-buffer --max-time 90 -X POST "${APP_URL}/api/chat" \
   -H 'content-type: application/json' -H "x-amz-content-sha256: ${BODY_SHA}" \
   -H "x-session-id: ${SESSION_ID}" "${AUTH_ARGS[@]}" -d "$BODY")"

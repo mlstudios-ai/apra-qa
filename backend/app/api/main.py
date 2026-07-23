@@ -125,20 +125,30 @@ def create_app(
         req: ChatRequest,
         request: Request,
         authorization: Annotated[str | None, Header()] = None,
+        x_auth_token: Annotated[str | None, Header()] = None,
         x_session_id: Annotated[str | None, Header()] = None,
     ) -> Any:
         state = request.app.state
         settings: Settings = state.settings
         store = state.quota_store
 
-        # 1. Authentication (§12) — full verification on every request.
+        # 1. Authentication (§12) — full verification on every request. The JWT rides in
+        # X-Auth-Token: CloudFront OAC *owns* Authorization on a Function URL origin (it
+        # replaces the viewer's value with its SigV4 signature — found live at Step 11),
+        # so a Bearer token there never reaches the app. Authorization still works for
+        # local / direct calls.
         if auth_enabled(settings):
-            if not authorization or not authorization.startswith("Bearer "):
+            token = x_auth_token or (
+                authorization.removeprefix("Bearer ")
+                if authorization and authorization.startswith("Bearer ")
+                else None
+            )
+            if not token:
                 return _error(
-                    401, "unauthenticated", "Missing bearer token — POST /api/session first."
+                    401, "unauthenticated", "Missing auth token — POST /api/session first."
                 )
             try:
-                verify_token(authorization.removeprefix("Bearer "), settings)
+                verify_token(token, settings)
             except AuthError:
                 return _error(
                     401, "unauthenticated", "Invalid or expired token — POST /api/session again."

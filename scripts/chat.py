@@ -53,7 +53,9 @@ def turn(message: str, token: str, session_id: str) -> None:
         "x-session-id": session_id,
     }
     if token:
-        headers["authorization"] = f"Bearer {token}"
+        # X-Auth-Token, not Authorization: CloudFront OAC replaces Authorization with
+        # its own SigV4 signature on the way to the Function URL.
+        headers["x-auth-token"] = token
     req = urllib.request.Request(
         f"{BASE}/api/chat",
         data=body,

@@ -221,7 +221,9 @@ def test_quota_exhausted_is_explicit_never_silent(table: Any) -> None:
     store = QuotaStore(table, settings)
     session = store.create_session()
     token = _token(settings)
-    headers = {"authorization": f"Bearer {token}", "x-session-id": session.session_id}
+    # x-auth-token path: through CloudFront OAC the Authorization header is replaced by
+    # the OAC SigV4 signature, so the deployed client uses this header.
+    headers = {"x-auth-token": token, "x-session-id": session.session_id}
 
     # One question allowed (graph explodes, but AFTER quota consumption — acceptable in
     # this test: we only assert the quota path, via the second request's 429).
