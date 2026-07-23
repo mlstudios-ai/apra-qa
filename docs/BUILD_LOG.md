@@ -108,8 +108,14 @@ Lambda; `AWS_LWA_INVOKE_MODE=response_stream`). `scripts/serve.sh` runs it under
   previous turn's citations (and stale `grounded=False` would mislabel a later refusal as
   `guardrail_blocked`). Decision: only `messages` is history; everything else resets via
   `turn_reset()` at the `agent` entry node, with an invariant test forcing every new state
-  field to be classified. Re-verified live + graph-level multiturn regression test. Suite
-  now **60 tests**.
+  field to be classified. Re-verified live + graph-level multiturn regression test.
+- **Found + fixed (user chat session):** the model may emit **several parallel
+  `search_regulations` calls** in one turn; only the first got a ToolMessage, so one
+  `tool_use` dangled and **Bedrock rejected every later turn on the thread** ("Expected
+  toolResult blocks…"). Fix: cite/refuse answer *every* pending call; the agent node heals
+  dangling calls in its **LLM view** (synthetic "(no result recorded)" results — covers a
+  crash mid-pipeline bricking a thread, without rewriting the checkpoint); prompt now asks
+  for exactly one comprehensive search per turn. Suite now **64 tests**.
 
 **Verified (2026-07-23, container — the actual Lambda image):**
 - `docker build` (fix: `README.md` copied into build stage — hatchling metadata needs it),
@@ -129,7 +135,7 @@ Use a **unique `thread_id`** per conversation (it's the checkpointer key).
 
 **Latency (made shippable in this step):** all Bedrock moved to **ap-southeast-2** (`au.`
 Sydney inference profile; Cohere embed identical there → no re-ingest), and the chat stream
-now emits **progressive status** (`Understanding… → Found N passages… → Drafting…`). Measured:
+now emits **progressive status** (`Thinking… → Found N passages… → Drafting…`). Measured:
 perceived latency **~0.02s** (immediate status), regulatory **first token ~2.6–3.7s warm**
 (was ~7s on us-east-1), data stays in-country. Cold start ~5s → provisioned-concurrency at
 Step 10. Pinecone stays us-east-1 (no ap-southeast-2 serverless). Config: `BEDROCK_REGION`,

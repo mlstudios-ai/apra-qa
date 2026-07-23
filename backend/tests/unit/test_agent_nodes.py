@@ -120,11 +120,12 @@ def test_cite_node_sets_answered_path() -> None:
     assert "messages" not in out  # no pending tool call → nothing to close
 
 
-def _tool_call_msg(call_id: str = "call_1") -> AIMessage:
+def _tool_call_msg(*call_ids: str) -> AIMessage:
     return AIMessage(
         content="",
         tool_calls=[
-            {"name": "search_regulations", "args": {"query": "q"}, "id": call_id, "type": "tool_call"}
+            {"name": "search_regulations", "args": {"query": "q"}, "id": i, "type": "tool_call"}
+            for i in (call_ids or ("call_1",))
         ],
     )
 
@@ -159,3 +160,56 @@ def test_refuse_node_closes_tool_loop_with_refusal() -> None:
     assert isinstance(tool_msg, ToolMessage)
     assert tool_msg.tool_call_id == "call_9"
     assert tool_msg.content == "I don't have the information to answer this."
+
+
+def test_cite_node_answers_every_parallel_tool_call() -> None:
+    # Regression (live): the model may emit several search_regulations calls in one turn.
+    # Leaving any unanswered poisons the thread — Bedrock rejects all subsequent turns
+    # ("Expected toolResult blocks ... for the following Ids").
+    state = {
+        "draft": "answer",
+        "retrieved": [_chunk("A", 0, "APS 110")],
+        "messages": [_tool_call_msg("call_1", "call_2")],
+    }
+    out = cite_node(state, None)
+    assert [m.tool_call_id for m in out["messages"]] == ["call_1", "call_2"]
+    assert all(m.content == "answer" for m in out["messages"])
+
+
+def test_refuse_node_answers_every_parallel_tool_call() -> None:
+    deps = SimpleNamespace(settings=SimpleNamespace(refusal_string="I don't have the information to answer this."))
+    out = refuse_node({"messages": [_tool_call_msg("call_1", "call_2")]}, deps)
+    assert [m.tool_call_id for m in out["messages"]] == ["call_1", "call_2"]
+
+
+def test_pending_ids_skip_already_answered_calls() -> None:
+    from app.agent.nodes._helpers import pending_tool_call_ids
+
+    messages = [_tool_call_msg("call_1", "call_2"), ToolMessage(content="r", tool_call_id="call_1")]
+    assert pending_tool_call_ids(messages) == ["call_2"]
+
+
+def test_agent_node_heals_thread_with_dangling_tool_call() -> None:
+    # A crash between tool call and tool result leaves the persisted thread malformed;
+    # the agent must repair its LLM view (never the checkpoint) so the thread recovers.
+    class _CapturingChat:
+        def __init__(self) -> None:
+            self.seen: list[object] = []
+
+        def invoke(self, messages: list) -> AIMessage:  # type: ignore[type-arg]
+            self.seen = list(messages)
+            return AIMessage(content="recovered")
+
+    llm = _CapturingChat()
+    poisoned = [
+        HumanMessage(content="q1"),
+        _tool_call_msg("call_1", "call_2"),
+        ToolMessage(content="partial", tool_call_id="call_1"),  # call_2 dangling
+        HumanMessage(content="q2"),
+    ]
+    out = agent_node({"messages": poisoned}, SimpleNamespace(fast_llm=llm))
+    assert out["messages"][0].content == "recovered"
+    tool_results = {m.tool_call_id for m in llm.seen if isinstance(m, ToolMessage)}
+    assert tool_results == {"call_1", "call_2"}  # LLM saw a well-formed history
+    synthetic = [m for m in llm.seen if isinstance(m, ToolMessage) and m.tool_call_id == "call_2"]
+    assert llm.seen.index(synthetic[0]) == llm.seen.index(poisoned[1]) + 1  # right after its AI msg

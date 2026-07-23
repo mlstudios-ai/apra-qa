@@ -90,7 +90,7 @@ def chat_events(
     }
     # Immediate feedback at t~0 — the agent's routing hop takes a couple of seconds before
     # the first pipeline status, so without this the screen is blank until then.
-    yield _sse("status", {"stage": "start", "status": "Understanding your question…"})
+    yield _sse("status", {"stage": "start", "status": "Thinking…"})
     seen_status: set[str] = set()
     for mode, chunk in tracing.traced_stream(
         graph,

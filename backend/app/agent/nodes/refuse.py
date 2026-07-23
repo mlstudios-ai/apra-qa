@@ -8,7 +8,7 @@ from typing import Any
 
 from langchain_core.messages import ToolMessage
 
-from app.agent.nodes._helpers import last_tool_call_id
+from app.agent.nodes._helpers import pending_tool_call_ids
 from app.agent.state import AgentState
 
 
@@ -22,8 +22,8 @@ def refuse_node(state: AgentState, deps: Any) -> dict[str, Any]:  # noqa: ANN401
         "path": "guardrail_blocked" if blocked else "refused",
     }
     # refuse is only reached on a regulatory turn (post tool-call), so close the tool loop
-    # here too — otherwise the pending tool_use breaks the next turn's agent invocation.
-    tool_call_id = last_tool_call_id(state.get("messages", []))
-    if tool_call_id:
-        out["messages"] = [ToolMessage(content=answer, tool_call_id=tool_call_id)]
+    # here too — every pending call, or the dangling tool_use breaks all following turns.
+    pending = pending_tool_call_ids(state.get("messages", []))
+    if pending:
+        out["messages"] = [ToolMessage(content=answer, tool_call_id=i) for i in pending]
     return out

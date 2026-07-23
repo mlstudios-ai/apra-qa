@@ -332,7 +332,7 @@ documented choice, not an oversight.
 `au.` (Australia) inference profile — same region as the app + guardrail. Cohere
 embed-english-v3 is available there and identical to what the index was built with, so the
 region move needs **no re-embed / re-ingest**. And stream **progressive status** events
-(`Understanding… → Found N passages… → Drafting…`) before the first answer token.
+(`Thinking… → Found N passages… → Drafting…`) before the first answer token.
 **Why:** measured regulatory time-to-first-token dropped ~7s (us-east-1, trans-Pacific) →
 **~2.6–3.7s warm** in-region, and the `au.` profile keeps data **in-country** — a plus for a
 regulated demo. But a grounded RAG turn is inherently multi-step (routing LLM → retrieve →

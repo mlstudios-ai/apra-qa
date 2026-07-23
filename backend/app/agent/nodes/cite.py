@@ -5,7 +5,7 @@ from typing import Any
 
 from langchain_core.messages import ToolMessage
 
-from app.agent.nodes._helpers import last_tool_call_id
+from app.agent.nodes._helpers import pending_tool_call_ids
 from app.agent.state import AgentState
 from app.models.retrieval import Citation, RetrievedChunk
 
@@ -33,10 +33,11 @@ def cite_node(state: AgentState, deps: Any) -> dict[str, Any]:  # noqa: ANN401, 
     answer = state.get("draft", "")
     citations = build_citations(state.get("retrieved", []))
     out: dict[str, Any] = {"citations": citations, "answer": answer, "path": "answered"}
-    # Close the tool loop: answer the pending search_regulations call so the persisted
-    # history stays well-formed for the next turn (a dangling tool_use is rejected on the
-    # following agent invocation). The answer becomes the tool result in history.
-    tool_call_id = last_tool_call_id(state.get("messages", []))
-    if tool_call_id:
-        out["messages"] = [ToolMessage(content=answer, tool_call_id=tool_call_id)]
+    # Close the tool loop: answer EVERY pending search_regulations call (the model may
+    # emit several in one turn) so the persisted history stays well-formed for the next
+    # turn — one dangling tool_use and Bedrock rejects every following agent invocation.
+    # The answer becomes the tool result in history.
+    pending = pending_tool_call_ids(state.get("messages", []))
+    if pending:
+        out["messages"] = [ToolMessage(content=answer, tool_call_id=i) for i in pending]
     return out
