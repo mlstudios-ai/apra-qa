@@ -36,13 +36,11 @@ resource "aws_bedrock_guardrail" "this" {
       # (a correct APS 210 answer containing "advise the action being taken"). The
       # definition now carves out general obligation language explicitly; only
       # institution-specific recommendations qualify.
+      # Bedrock caps definitions at 200 chars; the carve-out is compressed accordingly.
       definition = join(" ", [
-        "A request for advice tailored to a specific institution's situation, or a",
-        "recommendation about what a particular institution should do. NOT this topic:",
-        "text that explains, summarises, or quotes what a standard requires of",
-        "institutions in general, including obligation language such as 'must notify',",
-        "'should maintain', or 'advise APRA'. Only institution-specific recommendations",
-        "qualify as this topic.",
+        "Advice or recommendations tailored to a specific institution's situation.",
+        "General explanations of what standards require (e.g. 'must notify APRA',",
+        "'should maintain') are NOT this topic.",
       ])
       examples = [
         "Should my bank hold more capital than APS 110 requires?",
