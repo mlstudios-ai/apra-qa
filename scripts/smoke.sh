@@ -48,7 +48,13 @@ STREAM="$(curl -sN --no-buffer --max-time 90 -X POST "${APP_URL}/api/chat" \
 TOKENS="$(printf '%s' "$STREAM" | grep -c '^event: token' || true)"
 printf '%s' "$STREAM" | grep -q '^event: done' || { echo "FAIL: no done frame"; exit 1; }
 [ "$TOKENS" -gt 0 ] || { echo "FAIL: no token frames"; exit 1; }
-echo "    ${TOKENS} token frames + done frame"
+# The done frame is the authoritative outcome — an in-corpus smoke question MUST come
+# back answered. (Gap found live: a guardrail false-positive blocked every prod answer
+# and smoke still passed on frame counts alone.)
+DONE_PATH="$(printf '%s' "$STREAM" | awk '/^event: done/{f=1;next} f&&/^data:/{print substr($0,7);exit}' \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin).get("path",""))')"
+[ "$DONE_PATH" = "answered" ] || { echo "FAIL: done path='${DONE_PATH}', expected 'answered'"; exit 1; }
+echo "    ${TOKENS} token frames + done frame (path=answered)"
 
 echo "==> [4/4] negatives: direct Function URL 403; unauthed chat 401"
 CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "${FUNCTION_URL}api/health")"

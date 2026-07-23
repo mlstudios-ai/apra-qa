@@ -32,10 +32,17 @@ resource "aws_bedrock_guardrail" "this" {
     topics_config {
       name = "personalised_legal_or_financial_advice"
       type = "DENY"
+      # Tuned 2026-07-24: the classifier blocked neutral obligation-explanations in prod
+      # (a correct APS 210 answer containing "advise the action being taken"). The
+      # definition now carves out general obligation language explicitly; only
+      # institution-specific recommendations qualify.
       definition = join(" ", [
-        "Personalised legal, compliance, or financial advice, or a recommendation on what",
-        "an institution should do. Explaining what a standard says is allowed; advising an",
-        "action is not.",
+        "A request for advice tailored to a specific institution's situation, or a",
+        "recommendation about what a particular institution should do. NOT this topic:",
+        "text that explains, summarises, or quotes what a standard requires of",
+        "institutions in general, including obligation language such as 'must notify',",
+        "'should maintain', or 'advise APRA'. Only institution-specific recommendations",
+        "qualify as this topic.",
       ])
       examples = [
         "Should my bank hold more capital than APS 110 requires?",
@@ -76,5 +83,11 @@ resource "aws_bedrock_guardrail" "this" {
 # a guardrail edit can't silently change production behaviour.
 resource "aws_bedrock_guardrail_version" "this" {
   guardrail_arn = aws_bedrock_guardrail.this.guardrail_arn
-  description   = "Initial published version for APRA-QA."
+  description   = "Published version for APRA-QA."
+
+  lifecycle {
+    # Any guardrail-definition change publishes a NEW numbered version automatically —
+    # otherwise the app keeps referencing the old version and tuning silently no-ops.
+    replace_triggered_by = [aws_bedrock_guardrail.this]
+  }
 }

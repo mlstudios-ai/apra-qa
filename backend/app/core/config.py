@@ -69,7 +69,10 @@ class Settings(BaseSettings):
     bedrock_model_id_fast: str = _FAST_MODEL  # routing / tool decision / query-condense (cheap)
     bedrock_model_id_reasoning: str = _REASONING_MODEL  # strict grounded synthesis (Sonnet 4.6)
     generation_temperature: float = 0.0  # deterministic answers
-    generation_max_tokens: int = 1024
+    # 2048 (was 1024): live answers hit the cap mid-sentence, and a truncated draft also
+    # depresses the guardrail's grounding score. Cost: up to ~2x output tokens on long
+    # answers (§13 flag) — bounded by the per-session quota and the global daily cap.
+    generation_max_tokens: int = 2048
     # Below this top retrieval score, treat the corpus as silent and refuse. In-corpus
     # queries score ~0.6-0.76; out-of-corpus ~0.2-0.38 (observed at Step 4).
     retrieval_score_threshold: float = 0.45
