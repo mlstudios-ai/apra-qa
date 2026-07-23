@@ -297,3 +297,54 @@ initial instinct was v2 (simpler, matches §7's description); the evidence flipp
 - **Deferred:** the Langfuse keys → Secrets Manager (TF) and the cold-start flush check land
   with the deploy (Step 10); writing eval scores back onto traces (Datasets/Scores, §7) is a
   later enhancement.
+
+## API: FastAPI on LWA, SSE token streaming, guardrail as post-check — Step 9
+
+**Chosen:** a FastAPI app (`app/api/main.py`) served on Lambda via the **Lambda Web Adapter**
+(§5) — the same image runs locally and on Lambda. `POST /api/chat` returns **Server-Sent
+Events**: `token` frames stream the answer as it generates (LangGraph `stream_mode="messages"`,
+filtered to the `generate` and `agent` answer nodes), then a terminal `done` frame carries the
+authoritative outcome (path, answer, citations, correlation_id). `GET /api/health` probes
+Bedrock + Pinecone (the deploy smoke check; DynamoDB added at Step 11).
+**Streaming ↔ grounding (the real tension, resolved):** the guardrail (§10) runs *after*
+generation, so tokens stream before grounding is verified. Rather than buffer the whole answer
+(which reintroduces the "8 seconds of nothing reads as broken" problem §5 calls out), we stream
+optimistically and let the terminal `done` event be authoritative: on a block it reports
+`path=guardrail_blocked` with the refusal, and the client replaces the streamed draft. This is
+the §6 "tokens as generation proceeds" behaviour with §10 as the post-check — a deliberate,
+documented choice, not an oversight.
+**Notes:**
+- **Routing tokens never leak:** on a regulatory turn the `agent` node emits a tool call with
+  empty text (dropped by the non-empty filter); the answer streams from `generate`. On a
+  general turn the reply streams from `agent` and `converse` just echoes it.
+- **`thread_id` = conversation** (the checkpointer key) — each visitor session uses a unique
+  one; reusing it accumulates prior turns by design.
+- **Traced end-to-end:** streaming goes through `tracing.traced_stream`, which flushes in a
+  `finally` even on client disconnect.
+- **Deferred:** auth (Cognito) + quotas at Step 11; the actual Lambda/Function-URL/CloudFront
+  deploy at Step 10. This step is the local, streaming service + the LWA image.
+- **Rejected:** Mangum (can't stream, §5); buffering the full answer before responding
+  (kills the streaming UX §6 wants).
+
+## Latency: everything in ap-southeast-2 + progressive status streaming — Step 9
+
+**Chosen:** run **all** Bedrock (Claude + Cohere embeddings) in **ap-southeast-2** via the
+`au.` (Australia) inference profile — same region as the app + guardrail. Cohere
+embed-english-v3 is available there and identical to what the index was built with, so the
+region move needs **no re-embed / re-ingest**. And stream **progressive status** events
+(`Thinking… → Found N passages… → Drafting…`) before the first answer token.
+**Why:** measured regulatory time-to-first-token dropped ~7s (us-east-1, trans-Pacific) →
+**~2.6–3.7s warm** in-region, and the `au.` profile keeps data **in-country** — a plus for a
+regulated demo. But a grounded RAG turn is inherently multi-step (routing LLM → retrieve →
+prefill), so the honest fix for *perceived* latency is the status stream: **first feedback at
+~0.02s**, never a blank screen. The immediate `status` frame is emitted before the graph
+streams (the routing hop alone is ~1–2s warm / ~4s cold).
+**Notes / deferred:**
+- **Pinecone stays us-east-1** — Pinecone serverless doesn't offer ap-southeast-2; it's a
+  single retrieval call (~fast after the embed moved in-region). External constraint, flagged.
+- **Cold start ~5s** first-token — provisioned-concurrency=1 at deploy (Step 10) is the fix
+  (already noted in the compute decision).
+- **`au.` vs `global.`:** `au.` = data residency; `global.` = more capacity / steadier under
+  load. Kept `au.` for residency; revisit if load variance hurts.
+- **Context prefill:** top_k=12 @ 2048 chars is the remaining first-token cost; trimming it
+  trades against recall — a Step-15 tuning lever, not changed here.

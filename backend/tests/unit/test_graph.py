@@ -26,6 +26,16 @@ class _FakeChat:
         return self._message
 
 
+class _FakeChatSeq:
+    """Returns one message per call — for multiturn tests where the route changes per turn."""
+
+    def __init__(self, messages: list[AIMessage]) -> None:
+        self._messages = list(messages)
+
+    def invoke(self, messages: object) -> AIMessage:
+        return self._messages.pop(0)
+
+
 class _FakeEmbedClient:
     def invoke_model(self, modelId: str, body: str) -> dict[str, Any]:  # noqa: N803
         class _B:
@@ -154,6 +164,34 @@ def test_guardrail_block_refuses() -> None:
     r = _run(deps, "q")
     assert r["path"] == "guardrail_blocked"
     assert r["answer"] == REFUSAL
+
+
+def test_general_turn_after_cited_turn_carries_no_stale_state() -> None:
+    # Regression (found in live multiturn e2e): the checkpointer persists the whole state, so
+    # a general turn after a cited regulatory turn reported the previous turn's citations in
+    # its payload and trace. Per-turn working state must reset at the agent entry point.
+    matches = [_match(0.72, "F0001", 7, "APS 110", "An ADI must maintain a minimum capital ratio.")]
+    deps = _deps(
+        _tool_ai("capital adequacy for ADIs"),
+        AIMessage(content="Under APS 110, an ADI must maintain a minimum capital ratio."),
+        matches,
+    )
+    deps.fast_llm = _FakeChatSeq(
+        [_tool_ai("capital adequacy for ADIs"), AIMessage(content="Happy to help with APRA!")]
+    )
+    graph = build_graph(deps)
+    config = {"configurable": {"thread_id": "t"}, "recursion_limit": 8}
+
+    first = graph.invoke({"messages": [HumanMessage(content="Capital requirements?")]}, config)
+    assert first["path"] == "answered"
+    assert first["citations"]  # the regulatory turn cited
+
+    second = graph.invoke({"messages": [HumanMessage(content="thanks!")]}, config)
+    assert second["path"] == "general"
+    assert second["citations"] == []  # nothing leaks from the previous turn
+    assert second["retrieved"] == []
+    assert second["grounded"] is None
+    assert len(second["messages"]) > len(first["messages"])  # history itself persists
 
 
 def test_recursion_limit_trips() -> None:

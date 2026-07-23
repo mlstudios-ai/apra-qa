@@ -3,6 +3,9 @@
 from collections import defaultdict
 from typing import Any
 
+from langchain_core.messages import ToolMessage
+
+from app.agent.nodes._helpers import pending_tool_call_ids
 from app.agent.state import AgentState
 from app.models.retrieval import Citation, RetrievedChunk
 
@@ -27,5 +30,14 @@ def build_citations(chunks: list[RetrievedChunk]) -> list[Citation]:
 
 
 def cite_node(state: AgentState, deps: Any) -> dict[str, Any]:  # noqa: ANN401, ARG001
+    answer = state.get("draft", "")
     citations = build_citations(state.get("retrieved", []))
-    return {"citations": citations, "answer": state.get("draft", ""), "path": "answered"}
+    out: dict[str, Any] = {"citations": citations, "answer": answer, "path": "answered"}
+    # Close the tool loop: answer EVERY pending search_regulations call (the model may
+    # emit several in one turn) so the persisted history stays well-formed for the next
+    # turn — one dangling tool_use and Bedrock rejects every following agent invocation.
+    # The answer becomes the tool result in history.
+    pending = pending_tool_call_ids(state.get("messages", []))
+    if pending:
+        out["messages"] = [ToolMessage(content=answer, tool_call_id=i) for i in pending]
+    return out

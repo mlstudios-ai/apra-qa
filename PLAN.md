@@ -321,6 +321,16 @@ offline proxy judge on non-expert labels.
      not the APRA website, so correctness stops being bounded by source mismatch.
   4. **Generate prompt** — tune against real transcripts (one offline tweak moved the
      number <2pts; it needs end-to-end iteration).
+- **Latency levers (⚑ flagged from Step 9 — revisit if shaving TTFT is worth it):** warm
+  first-token is ~3s (Sydney). Remaining costs, cheapest-first:
+  1. **Provisioned-concurrency = 1** on the API Lambda — kills the ~2s cold-start delta
+     (comes at Step 10; measure the live warm/cold spread first).
+  2. **Trim `top_k` / generate context** — the ~1.4s prefill is the biggest single piece;
+     fewer/smaller passages to `generate` cut it, traded against recall (eval it).
+  3. **Pinecone → us-west-2** — ~0.1s closer to Sydney than us-east-1, but needs a full
+     re-ingest; Pinecone has **no** ap-southeast-2 region (external ceiling). Marginal —
+     only if every 100ms counts. (An in-AWS vector store in Sydney would recover the full
+     ~0.44s but contradicts the Pinecone choice §3.)
 - **PR boundary:** iterative; each lever its own small PR.
 - **Reverse (code):** revert the PR; prompts and model IDs are config/versioned files.
 - **Verify:** live end-to-end runs show improved correctness **without regressing the

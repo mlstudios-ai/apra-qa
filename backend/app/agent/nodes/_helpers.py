@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from typing import Any
 
-from langchain_core.messages import AnyMessage, HumanMessage
+from langchain_core.messages import AnyMessage, HumanMessage, ToolMessage
 
 
 def message_text(msg: AnyMessage) -> str:
@@ -31,3 +31,43 @@ def tool_query(messages: Sequence[AnyMessage], fallback: str) -> str:
             args = tool_calls[0].get("args", {})
             return str(args.get("query") or fallback)
     return fallback
+
+
+def _answered_ids(messages: Sequence[AnyMessage]) -> set[str]:
+    return {m.tool_call_id for m in messages if isinstance(m, ToolMessage)}
+
+
+def pending_tool_call_ids(messages: Sequence[AnyMessage]) -> list[str]:
+    """Unanswered tool-call ids on the most recent tool-calling AI message.
+
+    The model may emit several search_regulations calls in one turn; EVERY tool_use id
+    must receive a ToolMessage or Bedrock rejects the whole history on the next turn
+    (\"Expected toolResult blocks ... for the following Ids\"). Empty when nothing is
+    pending (e.g. unit tests exercising a node in isolation).
+    """
+    answered = _answered_ids(messages)
+    for msg in reversed(messages):
+        tool_calls = getattr(msg, "tool_calls", None)
+        if tool_calls:
+            ids = (call.get("id") for call in tool_calls)
+            return [str(i) for i in ids if i is not None and i not in answered]
+    return []
+
+
+def repaired_history(messages: Sequence[AnyMessage]) -> list[AnyMessage]:
+    """A view of the history with synthetic results inserted for dangling tool calls.
+
+    A crash (or an old bug) between a tool call and its ToolMessage poisons the persisted
+    thread — Bedrock rejects every later turn. Healing the LLM's *view* (never the
+    checkpoint) makes such threads recover instead of failing forever. Synthetic results
+    sit directly after their AI message, where the Converse API requires them.
+    """
+    answered = _answered_ids(messages)
+    out: list[AnyMessage] = []
+    for msg in messages:
+        out.append(msg)
+        for call in getattr(msg, "tool_calls", None) or []:
+            call_id = call.get("id")
+            if call_id is not None and call_id not in answered:
+                out.append(ToolMessage(content="(no result recorded)", tool_call_id=str(call_id)))
+    return out

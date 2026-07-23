@@ -37,6 +37,16 @@ Each carries an inline `#tfsec:ignore:` at the resource with the same rationale.
   silent** — disabling logs a startup warning and (Step 8) tags traces `guardrail_disabled`.
   *Trigger to re-enable:* as soon as demo cost allows; it should be off only as an emergency
   brake, not a steady state.
+- **Pinecone stays in `us-east-1`, not `ap-southeast-2` (Step 9).** Everything else runs in
+  Sydney, but Pinecone serverless offers only `us-east-1` / `us-west-2` / `eu-west-1` on AWS —
+  no Sydney region exists, so the vector store can't be co-located. Measured cost: **~0.44s**
+  per query (trans-Pacific), a minor share of the ~3s first-token. **Residency is not a
+  concern:** the corpus is public APRA standards, and user questions + answers stay in-country
+  via Bedrock (`au.` profile) — only the query *embedding* touches us-east-1. *Options
+  considered:* us-west-2 (~0.1s closer to Sydney, needs a re-ingest — not worth it); an
+  in-AWS vector store (OpenSearch/pgvector) in ap-southeast-2 would be fully in-region but
+  contradicts the Pinecone choice (§3) for a ~0.44s gain. *Trigger to revisit:* Pinecone adds
+  an APAC region, or retrieval latency becomes a measured bottleneck.
 - **Guardrail PII masks `NAME`/`ADDRESS` on input (Step 7).** ANONYMIZE (not block) protects
   pasted institution detail, but could occasionally mask a name inside a legitimate question.
   Tunable via the entity list in `bedrock.tf`. *Trigger:* evidence of degraded retrieval from

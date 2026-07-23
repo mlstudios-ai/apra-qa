@@ -13,9 +13,15 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # backend/app/core/config.py -> repo root is three parents up from the package dir.
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 
-# Cheapest coherent setup (see docs): Haiku 4.5 for both routing and synthesis. Bump the
-# reasoning model to Sonnet 5 only if the eval gate (Step 6) shows synthesis is too weak.
-_DEFAULT_MODEL = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+# Model tiering (§13): a cheap fast model for routing / tool decision / query-condensing,
+# the stronger model only for grounded synthesis where answer quality shows. Haiku for the
+# routing hop keeps the first-token latency low (perceived-latency work); Sonnet 5 drafts
+# the answer. `au.` = the Australia (Sydney) inference profile — in-region latency + data
+# residency for a regulatory demo. `us.`/`global.` also exist; `au.` keeps it in ap-southeast-2.
+# NB: Sonnet 5's au. profile lists ACTIVE but is NOT entitled on this account (AccessDenied on
+# invoke, smoke-tested 2026-07-23); Sonnet 4.6 is the newest accessible Sonnet in-region.
+_FAST_MODEL = "au.anthropic.claude-haiku-4-5-20251001-v1:0"
+_REASONING_MODEL = "au.anthropic.claude-sonnet-4-6"
 
 
 class Settings(BaseSettings):
@@ -30,8 +36,11 @@ class Settings(BaseSettings):
     app_env: str = "local"
     aws_region: str = "ap-southeast-2"
 
-    # --- Bedrock embeddings ---
-    bedrock_region: str = "us-east-1"
+    # --- Bedrock (models + embeddings) ---
+    # ap-southeast-2 (Sydney): same region as the app + guardrail, so LLM/embed calls stay
+    # in-region (latency) and in-country (data residency). Cohere embed-english-v3 is
+    # available here and identical to what the index was built with — no re-embed needed.
+    bedrock_region: str = "ap-southeast-2"
     bedrock_embed_model_id: str = "cohere.embed-english-v3"
     embed_dimension: int = 1024  # cohere.embed-english-v3
 
@@ -40,6 +49,11 @@ class Settings(BaseSettings):
     pinecone_index_name: str = "apraqa-standards"
     pinecone_namespace: str = "v1"
     pinecone_cloud: str = "aws"
+    # NOT ap-southeast-2 on purpose: Pinecone serverless offers only us-east-1 / us-west-2 /
+    # eu-west-1 on AWS — no Sydney region exists. The single query costs ~0.44s (measured)
+    # and the corpus is public APRA standards (no residency concern; user questions +
+    # answers stay in-country via Bedrock ap-southeast-2). us-west-2 would trim ~0.1s but
+    # needs a re-ingest — not worth it. See docs/ARCHITECTURE.md + ACCEPTED_RISKS.md.
     pinecone_region: str = "us-east-1"
 
     # --- Ingestion / retrieval ---
@@ -52,8 +66,8 @@ class Settings(BaseSettings):
 
     # --- Agent / generation (Bedrock Claude) ---
     # Newer Claude on Bedrock invokes via a cross-region inference profile (us.anthropic.*).
-    bedrock_model_id_fast: str = _DEFAULT_MODEL  # routing / tool decision (cheap)
-    bedrock_model_id_reasoning: str = _DEFAULT_MODEL  # strict grounded synthesis
+    bedrock_model_id_fast: str = _FAST_MODEL  # routing / tool decision / query-condense (cheap)
+    bedrock_model_id_reasoning: str = _REASONING_MODEL  # strict grounded synthesis (Sonnet 4.6)
     generation_temperature: float = 0.0  # deterministic answers
     generation_max_tokens: int = 1024
     # Below this top retrieval score, treat the corpus as silent and refuse. In-corpus
@@ -82,9 +96,9 @@ class Settings(BaseSettings):
     def _fill_empty_model_ids(self) -> "Settings":
         # .env may ship these keys empty; fall back to the default rather than "".
         if not self.bedrock_model_id_fast:
-            self.bedrock_model_id_fast = _DEFAULT_MODEL
+            self.bedrock_model_id_fast = _FAST_MODEL
         if not self.bedrock_model_id_reasoning:
-            self.bedrock_model_id_reasoning = _DEFAULT_MODEL
+            self.bedrock_model_id_reasoning = _REASONING_MODEL
         if not self.bedrock_guardrail_region:
             self.bedrock_guardrail_region = self.aws_region
         return self

@@ -21,7 +21,7 @@ A running record of what each build step delivered and **where to look to confir
 | 6 | Eval harness + baseline | ✅ verified (PR open) | [#9](https://github.com/mlstudios-ai/apra-qa/pull/9) |
 | 7 | Bedrock Guardrail | ✅ wired + verified | — |
 | 8 | Langfuse tracing | ✅ wired + verified (local) | — |
-| 9 | FastAPI + Dockerfile (LWA) | ⬜ not started | — |
+| 9 | FastAPI + Dockerfile (LWA) | ✅ streaming verified (local) | — |
 | 10 | Deploy to dev (edge + compute) | ⬜ not started | — |
 | 11 | Cognito + session + quotas + cap | ⬜ not started | — |
 | 12 | Eval gate + promote to prod | ⬜ not started | — |
@@ -77,6 +77,72 @@ aws dynamodb describe-table --table-name apraqa-tflock --region ap-southeast-2 \
 **Verified:** versioning Enabled · AES256 · public access fully blocked · state object
 present with a VersionId · **lock negative test** (a held lock blocked `terraform plan`)
 · bootstrap re-plan shows no drift.
+
+---
+
+## Step 9 — FastAPI + Dockerfile (LWA) ✅ (local, streaming)
+
+**Built:** `app/api/main.py` (FastAPI, `create_app` factory + lifespan that builds the agent
+once per warm container). `POST /api/chat` → **SSE**: `token` frames stream the answer
+(`app/api/streaming.py`, LangGraph `stream_mode="messages"` filtered to the `generate`/`agent`
+answer nodes) then a terminal `done` frame (path, answer, citations, correlation_id). `GET
+/api/health` probes Bedrock + Pinecone. Streaming goes through `tracing.traced_stream`
+(flush in `finally`). `backend/Dockerfile` = Lambda Web Adapter image (same image local +
+Lambda; `AWS_LWA_INVOKE_MODE=response_stream`). `scripts/serve.sh` runs it under uvicorn.
+
+**Verified (live, local uvicorn, real Bedrock + Pinecone):**
+- **Regulatory** ("minimum CET1 ratio for an ADI?") → **84 SSE `token` frames** streamed
+  incrementally (not buffered), then `done` `path=answered` with citations **APS 110 (#7…#30)
+  + APS 330**. ✅
+- **General** ("hello, what can you do?") → 47 token frames from the `agent` node → `done`
+  `path=general`. ✅
+- **`GET /api/health`** → `200 {"status":"ok","components":{"pinecone":"ok","bedrock":"ok"}}`. ✅
+- Unit: **55 tests** (health ok/degraded, SSE token+done, empty-message 422), ruff + mypy clean.
+
+**Verified (2026-07-23, live multiturn e2e, one `thread_id`, real Bedrock + Pinecone):**
+- 5-turn thread: general → answered (APS 110/111 cited) → **follow-up "do those ratios…"
+  resolved from history** (checkpointer) → out-of-scope deflected → **`path=refused` with the
+  exact refusal string** on an in-scope/out-of-corpus question. All 5 traces in Langfuse
+  (session = thread_id), flush confirmed. ✅
+- **Found + fixed:** stale per-turn state — a general turn after a cited turn reported the
+  previous turn's citations (and stale `grounded=False` would mislabel a later refusal as
+  `guardrail_blocked`). Decision: only `messages` is history; everything else resets via
+  `turn_reset()` at the `agent` entry node, with an invariant test forcing every new state
+  field to be classified. Re-verified live + graph-level multiturn regression test.
+- **Found + fixed (user chat session):** the model may emit **several parallel
+  `search_regulations` calls** in one turn; only the first got a ToolMessage, so one
+  `tool_use` dangled and **Bedrock rejected every later turn on the thread** ("Expected
+  toolResult blocks…"). Fix: cite/refuse answer *every* pending call; the agent node heals
+  dangling calls in its **LLM view** (synthetic "(no result recorded)" results — covers a
+  crash mid-pipeline bricking a thread, without rewriting the checkpoint); prompt now asks
+  for exactly one comprehensive search per turn. Suite now **64 tests**.
+
+**Verified (2026-07-23, container — the actual Lambda image):**
+- `docker build` (fix: `README.md` copied into build stage — hatchling metadata needs it),
+  run with repo `.env` (normalised: docker `--env-file` keeps quotes/inline comments
+  literally) + short-lived host AWS creds injected at `docker run`. Health `ok/ok`;
+  SSE **incremental through the container**: status at 0.0s, first token 4.0s, 75 token
+  frames over ~7s, `done` at 11s; trace flushed to Langfuse. ✅
+
+**Where to verify (human):**
+```
+scripts/serve.sh            # then, in another shell:
+curl -N -X POST localhost:8080/api/chat -H 'content-type: application/json' \
+  -d '{"message":"What are the capital adequacy requirements for ADIs?","thread_id":"t1"}'
+curl localhost:8080/api/health
+```
+Use a **unique `thread_id`** per conversation (it's the checkpointer key).
+
+**Latency (made shippable in this step):** all Bedrock moved to **ap-southeast-2** (`au.`
+Sydney inference profile; Cohere embed identical there → no re-ingest), and the chat stream
+now emits **progressive status** (`Thinking… → Found N passages… → Drafting…`). Measured:
+perceived latency **~0.02s** (immediate status), regulatory **first token ~2.6–3.7s warm**
+(was ~7s on us-east-1), data stays in-country. Cold start ~5s → provisioned-concurrency at
+Step 10. Pinecone stays us-east-1 (no ap-southeast-2 serverless). Config: `BEDROCK_REGION`,
+`BEDROCK_MODEL_ID_*` (`au.anthropic.claude-haiku-4-5-…`).
+
+**Deferred:** auth (Cognito) + quotas at Step 11; the cloud deploy (Lambda/Function URL/
+CloudFront) at Step 10.
 
 ---
 
