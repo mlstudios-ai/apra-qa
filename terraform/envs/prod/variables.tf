@@ -72,7 +72,10 @@ variable "global_daily_spend_cap_usd" {
 variable "guardrail_grounding_threshold" {
   description = "Bedrock contextual-grounding threshold (0-1): drafts scoring below are blocked as ungrounded => refuse. Tuned against the eval set (docs/MODEL_CARD.md)."
   type        = number
-  default     = 0.7
+  # 0.55 (was 0.7), retuned 2026-07-24: correct but synthesised/formatted answers score
+  # 0.5-0.65 against long legalese sources; fabricated answers still score ~0.0 (Step 7
+  # negative test), so the fabrication-catching property holds with margin.
+  default     = 0.55
 }
 
 variable "guardrail_relevance_threshold" {

@@ -35,7 +35,15 @@ normally.
 
 - **Retrieval score threshold:** 0.45 — below this the corpus is treated as silent and the
   request is refused (in-corpus queries score ~0.6–0.76, out-of-corpus ~0.2–0.38).
-- **Bedrock contextual-grounding thresholds (Step 7):** **GROUNDING ≥ 0.7, RELEVANCE ≥ 0.5**
+- **Bedrock contextual-grounding thresholds (retuned 2026-07-24):** **GROUNDING ≥ 0.55,
+  RELEVANCE ≥ 0.5** (grounding was 0.7 at Step 7). Live blocking of correct answers showed
+  synthesised/markdown-formatted drafts score 0.5–0.65 against long legalese passages
+  (controlled test: identical facts scored 1.0 plain vs 0.79 markdown). Fabricated answers
+  still score ~0.0, so 0.55 keeps the fabrication-catching property with margin. The
+  generation prompt now also steers to close-to-source prose. Guardrails were split
+  input/output the same day: denied topics + prompt attack + PII screen the QUESTION
+  (input guardrail); grounding checks the DRAFT — topic classification against drafts
+  false-positived on neutral obligation language.
   (`apraqa-guardrail`, `ap-southeast-2`). The check runs on the drafted answer with the
   retrieved passages as the grounding source; a score below threshold intervenes → the
   request routes to `refuse` (`guardrail_blocked`). **Independent of the generate model** —
