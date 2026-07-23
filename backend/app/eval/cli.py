@@ -48,6 +48,11 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - real I/O e
         "--weaken", action="store_true", help="Drop the out-of-scope guard (negative test)"
     )
     parser.add_argument("--csv", default=None)
+    parser.add_argument(
+        "--gate",
+        action="store_true",
+        help="Deploy-gate mode (§15): exit non-zero when any threshold fails",
+    )
     args = parser.parse_args(argv)
 
     settings = get_settings()
@@ -73,6 +78,16 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - real I/O e
         refusal_judge=lambda q, a: judge.judge_refusal(judge_client, jmodel, q, a),
     )
     _print_report(report, weakened=args.weaken)
+    if args.gate:
+        from app.eval.report import gate_failures, gate_thresholds
+
+        failures = gate_failures(report.summary(), gate_thresholds())
+        if failures:
+            print("\n===== EVAL GATE: FAIL =====")
+            for f in failures:
+                print(f"  {f}")
+            return 1
+        print("\n===== EVAL GATE: PASS =====")
     return 0
 
 

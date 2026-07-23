@@ -60,4 +60,11 @@ if [ -n "$TOKEN" ]; then  # auth enabled (deployed) — a request without a toke
 fi
 echo "    403 + 401 as required"
 
+# Drill hook (PLAN Step 12): SMOKE_FORCE_FAIL=1 fails AFTER all real checks pass, to
+# prove the deploy pipeline's auto-rollback without shipping a broken build.
+if [ "${SMOKE_FORCE_FAIL:-0}" = "1" ]; then
+  echo "==> SMOKE_FORCE_FAIL=1 — forced failure (rollback drill)"
+  exit 1
+fi
+
 echo "==> smoke PASSED"

@@ -2,6 +2,8 @@
 
 from typing import Any
 
+import pytest
+
 from app.eval.dataset import EvalQuestion
 from app.eval.judge import extract_json
 from app.eval.runner import run_eval
@@ -60,3 +62,34 @@ def test_run_eval_counts_failures() -> None:
     s = report.summary()
     assert s["in_corpus_correct_rate"] == 0.0
     assert s["refuse_refusal_rate"] == 0.0  # the negative-test signature
+
+
+def test_gate_passes_at_baseline_and_fails_below() -> None:
+    from app.eval.report import GATE_DEFAULTS, gate_failures, gate_thresholds
+
+    baseline = {  # MODEL_CARD.md recorded baseline (Sonnet 4.6 reasoning)
+        "refuse_refusal_rate": 1.0,
+        "in_corpus_citation_rate": 1.0,
+        "in_corpus_correct_rate": 0.36,
+        "in_corpus_false_refusal_rate": 0.18,
+    }
+    assert gate_failures(baseline, gate_thresholds()) == []
+
+    regressed = {**baseline, "refuse_refusal_rate": 0.80}  # safety regression
+    failures = gate_failures(regressed, GATE_DEFAULTS)
+    assert len(failures) == 1 and "refuse_refusal_rate" in failures[0]
+
+
+def test_gate_thresholds_overridable_for_forced_failure_drill(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.eval.report import gate_failures, gate_thresholds
+
+    monkeypatch.setenv("GATE_MIN_REFUSE_REFUSAL_RATE", "1.01")  # impossible bar
+    perfect = {
+        "refuse_refusal_rate": 1.0,
+        "in_corpus_citation_rate": 1.0,
+        "in_corpus_correct_rate": 1.0,
+        "in_corpus_false_refusal_rate": 0.0,
+    }
+    assert gate_failures(perfect, gate_thresholds())  # the drill can always force a stop

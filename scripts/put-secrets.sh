@@ -5,14 +5,15 @@
 # repo, or the terminal output. Runs on macOS or Linux unchanged.
 #
 # Usage:
-#   scripts/put-secrets.sh [secret-id]   # default: terraform output app_secret_id (dev)
+#   scripts/put-secrets.sh [secret-id]   # TF_ENV=dev (default) or prod
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 AWS_REGION="${AWS_REGION:-ap-southeast-2}"
+TF_ENV="${TF_ENV:-dev}"  # TF_ENV=prod for the production stack
 
-SECRET_ID="${1:-$("$SCRIPT_DIR/tf.sh" dev output -raw app_secret_id)}"
+SECRET_ID="${1:-$("$SCRIPT_DIR/tf.sh" "$TF_ENV" output -raw app_secret_id)}"
 
 # Parse .env with dotenv semantics (quotes, inline comments) — not `source`, which would
 # execute arbitrary content. Only the three expected keys are read; nothing is printed.

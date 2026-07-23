@@ -87,3 +87,79 @@ resource "aws_iam_role_policy" "ci_extra_reads" {
     ]
   })
 }
+
+# ---------------------------------------------------------------------------------
+# Deploy role (§15) — assumed ONLY by this repo's MAIN branch via OIDC. Writes are
+# allowed: this is the identity behind deploy.yml (terraform apply, ECR push, alias
+# moves). Trust is the control: a PR branch cannot assume it.
+data "aws_iam_policy_document" "deploy_trust" {
+  statement {
+    effect  = "Allow"
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+    principals {
+      type        = "Federated"
+      identifiers = [local.github_oidc_arn]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+    # main branch only — never PRs, never other refs.
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:sub"
+      values   = ["repo:${var.github_repo}:ref:refs/heads/main"]
+    }
+  }
+}
+
+resource "aws_iam_role" "deploy" {
+  name               = "${var.name_prefix}-deploy"
+  description        = "GitHub Actions deploy role (main only) for ${var.github_repo} — terraform apply + image push + alias moves"
+  assume_role_policy = data.aws_iam_policy_document.deploy_trust.json
+}
+
+# PowerUserAccess (everything except IAM/Org management) + IAM scoped to this project's
+# roles/policies. FLAGGED (§22 + ACCEPTED_RISKS): broader than a hand-scoped policy —
+# terraform apply touches ~12 services and a truly minimal policy is brittle to every
+# stack change. The containment is the trust policy (main branch of one repo) plus the
+# name-prefix scope on all IAM mutations. Trigger to tighten: real users / prod money.
+resource "aws_iam_role_policy_attachment" "deploy_poweruser" {
+  role       = aws_iam_role.deploy.name
+  policy_arn = "arn:aws:iam::aws:policy/PowerUserAccess"
+}
+
+#tfsec:ignore:aws-iam-no-policy-wildcards
+resource "aws_iam_role_policy" "deploy_iam_scoped" {
+  name = "${var.name_prefix}-deploy-iam-scoped"
+  role = aws_iam_role.deploy.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "ProjectIamOnly"
+        Effect = "Allow"
+        Action = [
+          "iam:GetRole", "iam:CreateRole", "iam:DeleteRole", "iam:TagRole",
+          "iam:UpdateRole", "iam:UpdateAssumeRolePolicy", "iam:ListRolePolicies",
+          "iam:ListAttachedRolePolicies", "iam:ListInstanceProfilesForRole",
+          "iam:GetRolePolicy", "iam:PutRolePolicy", "iam:DeleteRolePolicy",
+          "iam:AttachRolePolicy", "iam:DetachRolePolicy"
+        ]
+        Resource = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${var.name_prefix}-*"
+      },
+      {
+        Sid      = "PassOnlyProjectRoles"
+        Effect   = "Allow"
+        Action   = ["iam:PassRole"]
+        Resource = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${var.name_prefix}-*"
+      }
+    ]
+  })
+}
+
+output "deploy_role_arn" {
+  description = "GitHub Actions deploy role (set as the AWS_DEPLOY_ROLE_ARN repo secret)."
+  value       = aws_iam_role.deploy.arn
+}

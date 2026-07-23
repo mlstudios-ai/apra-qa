@@ -19,4 +19,4 @@ deployer_role_arn = "arn:aws:iam::<account-id>:role/apraqa-deployer"
 # guardrail_relevance_threshold = 0.5
 # Existing Route53 zone for the app's subdomain (empty = deploy on *.cloudfront.net).
 hosted_zone_name = ""
-app_subdomain    = "apraqa"
+app_subdomain    = "dev.apraqa"   # prod owns apraqa.<zone>
