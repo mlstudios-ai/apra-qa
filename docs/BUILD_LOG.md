@@ -24,7 +24,7 @@ A running record of what each build step delivered and **where to look to confir
 | 9 | FastAPI + Dockerfile (LWA) | ✅ streaming verified (local) | — |
 | 10 | Deploy to dev (edge + compute) | ✅ applied + verified (PR open) | — |
 | 11 | Cognito + session + quotas + cap | ✅ applied + verified (PR open) | — |
-| 12 | Eval gate + promote to prod | ⬜ not started | — |
+| 12 | Eval gate + promote to prod | ✅ applied + prod live (PR open) | — |
 | 13 | Alarms, dashboard, runbook, DR | ⬜ not started | — |
 | 14 | Next.js frontend | ⬜ not started | — |
 
@@ -77,6 +77,40 @@ aws dynamodb describe-table --table-name apraqa-tflock --region ap-southeast-2 \
 **Verified:** versioning Enabled · AES256 · public access fully blocked · state object
 present with a VersionId · **lock negative test** (a held lock blocked `terraform plan`)
 · bootstrap re-plan shows no drift.
+
+---
+
+## Step 12 — Eval gate + promote to prod ✅ PROD LIVE (2026-07-23)
+
+**Prod: https://apraqa.mlstudios.ai · Dev: https://dev.apraqa.mlstudios.ai** (user
+decisions: hierarchical env subdomains; ONE shared Pinecone index — the gate tests the
+exact index prod serves; CI deploy role approved).
+
+**Built:** `deploy.yml` (build arm64 via QEMU → ECR scan verdict, fail on CRITICAL →
+deploy dev → **eval gate** → promote prod, image BY DIGEST end to end, one deploy at a
+time); `scripts/deploy-env.sh` (apply → alias move → smoke → **auto-rollback on smoke
+failure**); eval `--gate` (refusal ≥0.90, citation ≥0.90, correct ≥0.25, false-refusal
+≤0.35 — under the MODEL_CARD baseline with judge-noise margin, env-overridable for
+drills); `terraform/envs/prod` (separate state; ECR/budget/OIDC stay dev-owned);
+`apraqa-deploy` role (OIDC trust = THIS repo main branch ONLY; PowerUser + prefix-scoped
+IAM — flagged in ACCEPTED_RISKS).
+
+**Verified so far:** dev healthy on its new subdomain after the domain move; prod stack
+applied (32 res), secrets + demo user seeded (TF_ENV=prod scripts), **prod smoke PASSED
+live** (health ok/ok, session quota=50, 132-frame authed stream, 403+401 negatives),
+alias at v1 by digest. Gotchas: IAM descriptions are ASCII-only; guardrail names are
+account-unique → env-qualified in prod.
+
+**Pending (post-merge, the PLAN drills):** normal-flow deploy.yml run on this PR's
+merge; forced gate failure (`gate_min_refusal=1.01` dispatch) stops before prod; forced
+smoke failure (`force_smoke_fail=true`) proves alias auto-rollback.
+
+**Where to verify (human):**
+```
+scripts/chat.py https://apraqa.mlstudios.ai        # production
+scripts/chat.py https://dev.apraqa.mlstudios.ai    # dev
+gh run list --workflow=deploy.yml                  # pipeline runs
+```
 
 ---
 
