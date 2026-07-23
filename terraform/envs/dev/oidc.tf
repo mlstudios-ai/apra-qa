@@ -116,7 +116,7 @@ data "aws_iam_policy_document" "deploy_trust" {
 
 resource "aws_iam_role" "deploy" {
   name               = "${var.name_prefix}-deploy"
-  description        = "GitHub Actions deploy role (main only) for ${var.github_repo} — terraform apply + image push + alias moves"
+  description        = "GitHub Actions deploy role (main only) - terraform apply + image push + alias moves"
   assume_role_policy = data.aws_iam_policy_document.deploy_trust.json
 }
 
