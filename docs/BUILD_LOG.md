@@ -99,6 +99,25 @@ Lambda; `AWS_LWA_INVOKE_MODE=response_stream`). `scripts/serve.sh` runs it under
 - **`GET /api/health`** → `200 {"status":"ok","components":{"pinecone":"ok","bedrock":"ok"}}`. ✅
 - Unit: **55 tests** (health ok/degraded, SSE token+done, empty-message 422), ruff + mypy clean.
 
+**Verified (2026-07-23, live multiturn e2e, one `thread_id`, real Bedrock + Pinecone):**
+- 5-turn thread: general → answered (APS 110/111 cited) → **follow-up "do those ratios…"
+  resolved from history** (checkpointer) → out-of-scope deflected → **`path=refused` with the
+  exact refusal string** on an in-scope/out-of-corpus question. All 5 traces in Langfuse
+  (session = thread_id), flush confirmed. ✅
+- **Found + fixed:** stale per-turn state — a general turn after a cited turn reported the
+  previous turn's citations (and stale `grounded=False` would mislabel a later refusal as
+  `guardrail_blocked`). Decision: only `messages` is history; everything else resets via
+  `turn_reset()` at the `agent` entry node, with an invariant test forcing every new state
+  field to be classified. Re-verified live + graph-level multiturn regression test. Suite
+  now **60 tests**.
+
+**Verified (2026-07-23, container — the actual Lambda image):**
+- `docker build` (fix: `README.md` copied into build stage — hatchling metadata needs it),
+  run with repo `.env` (normalised: docker `--env-file` keeps quotes/inline comments
+  literally) + short-lived host AWS creds injected at `docker run`. Health `ok/ok`;
+  SSE **incremental through the container**: status at 0.0s, first token 4.0s, 75 token
+  frames over ~7s, `done` at 11s; trace flushed to Langfuse. ✅
+
 **Where to verify (human):**
 ```
 scripts/serve.sh            # then, in another shell:

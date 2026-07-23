@@ -9,7 +9,8 @@ ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy
 WORKDIR /app
 # Install deps first (cached layer), then the project — no dev group in the image.
-COPY pyproject.toml uv.lock ./
+# README.md is package metadata (pyproject `readme`); hatchling fails without it.
+COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY app ./app
 RUN uv sync --frozen --no-dev
