@@ -31,3 +31,16 @@ def tool_query(messages: Sequence[AnyMessage], fallback: str) -> str:
             args = tool_calls[0].get("args", {})
             return str(args.get("query") or fallback)
     return fallback
+
+
+def last_tool_call_id(messages: Sequence[AnyMessage]) -> str | None:
+    """Id of the most recent search_regulations tool call, to answer it with a ToolMessage.
+
+    None when no tool call is pending (e.g. unit tests exercising a node in isolation).
+    """
+    for msg in reversed(messages):
+        tool_calls = getattr(msg, "tool_calls", None)
+        if tool_calls:
+            call_id = tool_calls[0].get("id")
+            return str(call_id) if call_id is not None else None
+    return None

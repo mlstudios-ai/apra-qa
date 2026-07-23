@@ -4,7 +4,7 @@ Carries the conversation, the query under consideration, retrieved + reordered c
 the drafted answer, citations, the guardrail verdict, and the final answer + path tag.
 """
 
-from typing import Annotated, TypedDict
+from typing import Annotated, Any, TypedDict
 
 from langchain_core.messages import AnyMessage
 from langgraph.graph.message import add_messages
@@ -22,11 +22,37 @@ class AgentState(TypedDict, total=False):
     context: str
     draft: str
     citations: list[Citation]
-    grounded: bool
+    grounded: bool | None
     # Guardrail verdict detail (CLAUDE.md §7 — recorded per trace / audit).
     grounding_score: float | None
     relevance_score: float | None
-    guardrail_action: str
+    guardrail_action: str | None
     guardrail_reason: str | None
     answer: str
     path: Path
+
+
+def turn_reset() -> dict[str, Any]:
+    """Fresh per-turn working state — every field except the conversation itself.
+
+    Only ``messages`` is conversational history; the rest is working state for the current
+    request (citations, retrieved chunks, guardrail verdict, …). The checkpointer persists
+    the whole state across turns, so without an explicit reset at the turn's entry point a
+    general turn would report the previous regulatory turn's citations and guardrail scores
+    in its response payload, trace metadata, and audit record. Applied by the ``agent`` node
+    (the single entry point, once per turn).
+    """
+    return {
+        "query": "",
+        "retrieved": [],
+        "context": "",
+        "draft": "",
+        "citations": [],
+        "grounded": None,
+        "grounding_score": None,
+        "relevance_score": None,
+        "guardrail_action": None,
+        "guardrail_reason": None,
+        "answer": "",
+        "path": "",
+    }

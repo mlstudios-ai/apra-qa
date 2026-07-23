@@ -10,7 +10,7 @@ from langchain_core.messages import SystemMessage
 
 from app.agent import prompts
 from app.agent.nodes._helpers import last_human_text
-from app.agent.state import AgentState
+from app.agent.state import AgentState, turn_reset
 
 
 def agent_node(state: AgentState, deps: Any) -> dict[str, Any]:  # noqa: ANN401
@@ -18,4 +18,6 @@ def agent_node(state: AgentState, deps: Any) -> dict[str, Any]:  # noqa: ANN401
     system_text = getattr(deps, "agent_system_prompt", None) or prompts.load("agent_system")
     system = SystemMessage(content=system_text)
     ai = deps.fast_llm.invoke([system, *state["messages"]])
-    return {"messages": [ai], "query": last_human_text(state["messages"])}
+    # Entry point runs once per turn: reset per-turn working state so nothing (citations,
+    # guardrail verdict, retrieved chunks) leaks from the previous turn into this one.
+    return {**turn_reset(), "messages": [ai], "query": last_human_text(state["messages"])}

@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from app.agent.nodes.agent import agent_node
 from app.agent.nodes.cite import build_citations, cite_node
@@ -11,8 +11,9 @@ from app.agent.nodes.generate import generate_node
 from app.agent.nodes.guardrail import guardrail_node
 from app.agent.nodes.refuse import refuse_node
 from app.agent.nodes.reorder import reorder_node
+from app.agent.state import AgentState, turn_reset
 from app.core.guardrail import GuardrailVerdict
-from app.models.retrieval import RetrievedChunk
+from app.models.retrieval import Citation, RetrievedChunk
 
 
 class _FakeChat:
@@ -34,6 +35,31 @@ def test_agent_node_appends_message_and_records_query() -> None:
     out = agent_node({"messages": [HumanMessage(content="hello there")]}, deps)
     assert out["query"] == "hello there"
     assert out["messages"][0].content == "hi"
+
+
+def test_agent_node_resets_previous_turn_working_state() -> None:
+    # Regression: a general turn after a cited regulatory turn must not inherit the previous
+    # turn's citations / guardrail verdict (they leaked into the done payload + trace).
+    deps = SimpleNamespace(fast_llm=_FakeChat(AIMessage(content="hi")))
+    stale = {
+        "messages": [HumanMessage(content="hello there")],
+        "citations": [Citation(doc_id="A", standard_id="APS 110", title="t", chunk_indexes=[0])],
+        "retrieved": [_chunk("A", 0, "APS 110")],
+        "grounded": False,
+        "guardrail_action": "GUARDRAIL_INTERVENED",
+    }
+    out = agent_node(stale, deps)
+    assert out["citations"] == []
+    assert out["retrieved"] == []
+    assert out["grounded"] is None  # else a later no-context refusal reads as guardrail_blocked
+    assert out["guardrail_action"] is None
+
+
+def test_turn_reset_covers_every_state_field_except_history() -> None:
+    # Invariant: every AgentState field is either conversation history (messages) or
+    # per-turn working state that must be reset. A new field failing this test must be
+    # explicitly classified as one or the other.
+    assert set(turn_reset()) == set(AgentState.__annotations__) - {"messages"}
 
 
 def test_converse_node_returns_general_reply() -> None:
@@ -91,6 +117,25 @@ def test_cite_node_sets_answered_path() -> None:
     assert out["path"] == "answered"
     assert out["answer"] == "answer"
     assert out["citations"][0].standard_id == "APS 110"
+    assert "messages" not in out  # no pending tool call → nothing to close
+
+
+def _tool_call_msg(call_id: str = "call_1") -> AIMessage:
+    return AIMessage(
+        content="",
+        tool_calls=[
+            {"name": "search_regulations", "args": {"query": "q"}, "id": call_id, "type": "tool_call"}
+        ],
+    )
+
+
+def test_cite_node_closes_tool_loop_with_answer() -> None:
+    state = {"draft": "answer", "retrieved": [_chunk("A", 0, "APS 110")], "messages": [_tool_call_msg()]}
+    out = cite_node(state, None)
+    (tool_msg,) = out["messages"]
+    assert isinstance(tool_msg, ToolMessage)
+    assert tool_msg.tool_call_id == "call_1"
+    assert tool_msg.content == "answer"
 
 
 def test_refuse_node_distinguishes_no_context_from_guardrail_block() -> None:
@@ -100,5 +145,17 @@ def test_refuse_node_distinguishes_no_context_from_guardrail_block() -> None:
     no_ctx = refuse_node({}, deps)
     assert no_ctx["path"] == "refused"
     assert no_ctx["answer"] == "I don't have the information to answer this."
+    assert "messages" not in no_ctx  # no pending tool call → nothing to close
     blocked = refuse_node({"grounded": False}, deps)
     assert blocked["path"] == "guardrail_blocked"
+
+
+def test_refuse_node_closes_tool_loop_with_refusal() -> None:
+    deps = SimpleNamespace(
+        settings=SimpleNamespace(refusal_string="I don't have the information to answer this.")
+    )
+    out = refuse_node({"messages": [_tool_call_msg("call_9")]}, deps)
+    (tool_msg,) = out["messages"]
+    assert isinstance(tool_msg, ToolMessage)
+    assert tool_msg.tool_call_id == "call_9"
+    assert tool_msg.content == "I don't have the information to answer this."
