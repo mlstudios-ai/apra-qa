@@ -70,3 +70,16 @@ Each carries an inline `#tfsec:ignore:` at the resource with the same rationale.
   Scale-to-zero is a §2 non-negotiable and the demo tolerates a cold first request;
   provisioned concurrency would be an always-on cost. *Trigger:* demo feedback that the
   first-hit latency reads as broken (flagged as a Step 15 latency lever).
+- **Deploy role = PowerUserAccess + prefix-scoped IAM mutations** (2026-07-23). A
+  hand-minimal policy across the ~12 services Terraform touches is brittle to every
+  stack change; containment is the OIDC trust (this repo, main branch ONLY) plus
+  `apraqa-*` scoping on all IAM writes and PassRole. *Trigger:* real users/prod money —
+  tighten to an explicit service list, or split plan/apply roles.
+- **Dev and prod share the Pinecone index/namespace** (user decision 2026-07-23). The
+  corpus is identical public data, read-only at runtime, and the eval gate then tests
+  the EXACT index prod serves. Risk: a bad dev re-ingest degrades prod retrieval until
+  re-run. *Trigger:* corpus divergence between envs, or write-path changes.
+- **Eval gate spends ~\$0.50-1 of Bedrock per merge to main** (67 questions, agent +
+  judge). Accepted as the price of §2.9 "nothing reaches production without the gate".
+  *Trigger:* merge frequency makes it material — subset the gate set, keep the full
+  set nightly.
