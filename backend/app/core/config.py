@@ -13,11 +13,15 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # backend/app/core/config.py -> repo root is three parents up from the package dir.
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 
-# Cheapest coherent setup (see docs): Haiku 4.5 for both routing and synthesis. Bump the
-# reasoning model to Sonnet 5 only if the eval gate (Step 6) shows synthesis is too weak.
-# `au.` = the Australia (Sydney) inference profile — in-region latency + data residency for
-# a regulatory demo. `us.`/`global.` also exist; `au.` keeps everything in ap-southeast-2.
-_DEFAULT_MODEL = "au.anthropic.claude-haiku-4-5-20251001-v1:0"
+# Model tiering (§13): a cheap fast model for routing / tool decision / query-condensing,
+# the stronger model only for grounded synthesis where answer quality shows. Haiku for the
+# routing hop keeps the first-token latency low (perceived-latency work); Sonnet 5 drafts
+# the answer. `au.` = the Australia (Sydney) inference profile — in-region latency + data
+# residency for a regulatory demo. `us.`/`global.` also exist; `au.` keeps it in ap-southeast-2.
+# NB: Sonnet 5's au. profile lists ACTIVE but is NOT entitled on this account (AccessDenied on
+# invoke, smoke-tested 2026-07-23); Sonnet 4.6 is the newest accessible Sonnet in-region.
+_FAST_MODEL = "au.anthropic.claude-haiku-4-5-20251001-v1:0"
+_REASONING_MODEL = "au.anthropic.claude-sonnet-4-6"
 
 
 class Settings(BaseSettings):
@@ -62,8 +66,8 @@ class Settings(BaseSettings):
 
     # --- Agent / generation (Bedrock Claude) ---
     # Newer Claude on Bedrock invokes via a cross-region inference profile (us.anthropic.*).
-    bedrock_model_id_fast: str = _DEFAULT_MODEL  # routing / tool decision (cheap)
-    bedrock_model_id_reasoning: str = _DEFAULT_MODEL  # strict grounded synthesis
+    bedrock_model_id_fast: str = _FAST_MODEL  # routing / tool decision / query-condense (cheap)
+    bedrock_model_id_reasoning: str = _REASONING_MODEL  # strict grounded synthesis (Sonnet 4.6)
     generation_temperature: float = 0.0  # deterministic answers
     generation_max_tokens: int = 1024
     # Below this top retrieval score, treat the corpus as silent and refuse. In-corpus
@@ -92,9 +96,9 @@ class Settings(BaseSettings):
     def _fill_empty_model_ids(self) -> "Settings":
         # .env may ship these keys empty; fall back to the default rather than "".
         if not self.bedrock_model_id_fast:
-            self.bedrock_model_id_fast = _DEFAULT_MODEL
+            self.bedrock_model_id_fast = _FAST_MODEL
         if not self.bedrock_model_id_reasoning:
-            self.bedrock_model_id_reasoning = _DEFAULT_MODEL
+            self.bedrock_model_id_reasoning = _REASONING_MODEL
         if not self.bedrock_guardrail_region:
             self.bedrock_guardrail_region = self.aws_region
         return self
