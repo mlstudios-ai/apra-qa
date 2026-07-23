@@ -45,6 +45,47 @@ variable "create_github_oidc_provider" {
   default     = false
 }
 
+variable "api_image_digest" {
+  description = "sha256 digest of the API image in ECR (from scripts/build-push.sh). Empty uses a placeholder so plan works pre-image; apply requires the real digest."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.api_image_digest == "" || can(regex("^sha256:[0-9a-f]{64}$", var.api_image_digest))
+    error_message = "Must be a full sha256:<64 hex> image digest (or empty for plan-only)."
+  }
+}
+
+variable "api_reserved_concurrency" {
+  description = "Reserved concurrency for the API Lambda — the hard cap on parallel model spend (§13). Kept at 2 until quotas land (Step 11, ACCEPTED_RISKS.md)."
+  type        = number
+  default     = 2
+}
+
+variable "hosted_zone_name" {
+  description = "Existing Route53 public hosted zone to create records in (e.g. example.com). Looked up as a data source, never created (§11). Empty = no custom domain: CloudFront serves on its default *.cloudfront.net domain (fork-friendly)."
+  type        = string
+  default     = ""
+}
+
+variable "app_subdomain" {
+  description = "Subdomain for the app under hosted_zone_name (apraqa => apraqa.example.com). Ignored when hosted_zone_name is empty."
+  type        = string
+  default     = "apraqa"
+}
+
+variable "pinecone_index_name" {
+  description = "Pinecone index holding the ingested corpus (Step 4)."
+  type        = string
+  default     = "apraqa"
+}
+
+variable "pinecone_namespace" {
+  description = "Pinecone namespace within the index."
+  type        = string
+  default     = "v1"
+}
+
 variable "guardrail_grounding_threshold" {
   description = "Bedrock contextual-grounding threshold (0-1): drafts scoring below are blocked as ungrounded => refuse. Tuned against the eval set (docs/MODEL_CARD.md)."
   type        = number

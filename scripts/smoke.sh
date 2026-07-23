@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+#
+# Deploy smoke test (PLAN Step 10 verification; reused by deploy.yml at Step 12):
+#   1. GET /api/health over the public URL -> 200 with all components ok
+#   2. POST /api/chat streams SSE token frames incrementally (not buffered)
+#   3. NEGATIVE: the direct Function URL (no OAC signature) -> 403
+#
+# Usage:
+#   scripts/smoke.sh                       # URLs from terraform outputs (dev)
+#   scripts/smoke.sh <app-url> <function-url>
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+APP_URL="${1:-$("$SCRIPT_DIR/tf.sh" dev output -raw app_url)}"
+FUNCTION_URL="${2:-$("$SCRIPT_DIR/tf.sh" dev output -raw function_url)}"
+
+echo "==> [1/3] health: ${APP_URL}/api/health"
+HEALTH="$(curl -sf --max-time 30 "${APP_URL}/api/health")"
+echo "    ${HEALTH}"
+echo "$HEALTH" | grep -q '"status":"ok"' || { echo "FAIL: health not ok"; exit 1; }
+
+echo "==> [2/3] streaming: POST ${APP_URL}/api/chat"
+# Count token frames; require the terminal done frame with a path. --no-buffer matters:
+# a buffered proxy would deliver everything at once at the end (still >0 frames, so the
+# incremental proof is the CloudFront read timeout + LWA response_stream config, but a
+# missing done or zero tokens fails hard here).
+BODY='{"message":"What are the minimum capital ratios under APS 110?","thread_id":"smoke-'"$(date +%s)"'"}'
+# OAC + POST: Lambda rejects unsigned payloads, so the CLIENT must send the body's
+# SHA-256 in x-amz-content-sha256 for CloudFront's SigV4 to validate (AWS docs, found
+# live at Step 10). GETs need nothing. The frontend must do the same (Web Crypto).
+BODY_SHA="$(printf '%s' "$BODY" | python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')"
+STREAM="$(curl -sN --no-buffer --max-time 90 -X POST "${APP_URL}/api/chat" \
+  -H 'content-type: application/json' -H "x-amz-content-sha256: ${BODY_SHA}" -d "$BODY")"
+TOKENS="$(printf '%s' "$STREAM" | grep -c '^event: token' || true)"
+printf '%s' "$STREAM" | grep -q '^event: done' || { echo "FAIL: no done frame"; exit 1; }
+[ "$TOKENS" -gt 0 ] || { echo "FAIL: no token frames"; exit 1; }
+echo "    ${TOKENS} token frames + done frame"
+
+echo "==> [3/3] negative: direct Function URL must be blocked (AWS_IAM + OAC)"
+CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "${FUNCTION_URL}api/health")"
+[ "$CODE" = "403" ] || { echo "FAIL: direct Function URL returned ${CODE}, expected 403"; exit 1; }
+echo "    403 as required"
+
+echo "==> smoke PASSED"

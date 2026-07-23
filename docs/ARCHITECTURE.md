@@ -348,3 +348,30 @@ streams (the routing hop alone is ~1–2s warm / ~4s cold).
   load. Kept `au.` for residency; revisit if load variance hurts.
 - **Context prefill:** top_k=12 @ 2048 chars is the remaining first-token cost; trimming it
   trades against recall — a Step-15 tuning lever, not changed here.
+
+## Step 10 — deploy decisions (2026-07-23)
+
+- **Own `DynamoDBSaver`, not the community package.** `langgraph-checkpoint-dynamodb`
+  last shipped 2024-12 against langgraph 0.2.x; we run langgraph 1.x / checkpoint 4.x.
+  ~200 owned lines beat an unmaintained dependency on the persistence path. Single
+  on-demand table, `pk=thread_id`, uuid6-sortable `sk`, TTL'd items (24h).
+- **Secrets flow:** Terraform creates the Secrets Manager secret; `scripts/put-secrets.sh`
+  sets values from local `.env` (never in TF state); the Lambda overlays them onto typed
+  settings at cold start. Rejected: TF-managed secret *values* (state exposure) and Lambda
+  env vars (§2.8).
+- **arm64 Lambda.** ~20% cheaper per GB-s; every base layer (python:3.12-slim, LWA
+  adapter) is multi-arch. `scripts/build-push.sh` pins `--platform linux/arm64` so builds
+  are identical from macOS or Linux hosts.
+- **Image by digest with a plan-safe placeholder.** `api_image_digest` defaults to the
+  empty-string sha256 so PR `plan`s work before any image exists; a real apply must pass
+  the digest from `build-push.sh`. Rejected: mutable tags (violates §15) and data-source
+  lookup of "latest" (nondeterministic deploys).
+- **`PriceClass_All` on CloudFront** — the only price class with Australian edge
+  locations, and this is a Sydney-latency app. Cost is per-request only.
+- **CI tfsec gate was vacuous** — `tfsec terraform/` does not descend past a parent dir
+  with no `.tf` files, so `envs/dev` was never scanned. Fixed to scan each project dir
+  explicitly; all 14 surfaced findings now carry inline `#tfsec:ignore` rationales or
+  fixes.
+- **Rollback = `live` alias.** The Function URL and CloudFront target the alias;
+  `ignore_changes` on its version lets an operator repoint it without Terraform
+  "correcting" it on the next apply.

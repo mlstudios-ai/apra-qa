@@ -9,10 +9,13 @@ from pathlib import Path
 
 import docx
 
-# Matches e.g. "Prudential Standard APS 117 Capital Adequacy: Interest Rate Risk ...".
-# The code group covers APS/CPS/GPS/LPS/SPS-style ids (and OCR variants like "3PS").
+# Matches e.g. "Prudential Standard APS 117 Capital Adequacy: Interest Rate Risk ..."
+# and "Reporting Standard ARS 118.0 Off-balance Sheet Business". The id group covers
+# APS/CPS/GPS/LPS/SPS-style ids (and OCR variants like "3PS") plus ARS decimal forms
+# (118.0, 720.5, 731.3A). 51 of the 91 corpus docs are Reporting Standards — the
+# original Prudential-only pattern left them without citation metadata (found at Step 10).
 _STANDARD_RE = re.compile(
-    r"Prudential Standard\s+([0-9A-Z]{2,4}\s*\d{2,4})\s+(.+)",
+    r"(?:Prudential|Reporting) Standard\s+([0-9A-Z]{2,4}\s*\d{2,4}(?:\.\d[A-Z]?)?)\s+(.+)",
 )
 
 

@@ -77,7 +77,7 @@ compiles" or "the plan applied cleanly" alone.
 - Pinecone `delete(deleteAll=...)` or dropping an index/namespace
 - Deleting the `us-east-1` ACM certificate (revalidation is slow)
 - Editing records in the shared `mlstudios.ai` hosted zone — we only add our own
-  `apra.*` records and read the zone via a `data` source; we never manage the zone
+  `apraqa.*` records and read the zone via a `data` source; we never manage the zone
 
 ---
 
@@ -232,7 +232,7 @@ Each step lists: **Deliverable**, the **PR/commit boundary**, **Reverse (code)**
 
 - **Deliverable:** build image → push to ECR **by digest** → Lambda + Function URL
   (`AWS_IAM`, `RESPONSE_STREAM`) + CloudFront (OAC) + ACM (us-east-1) + Route53
-  `apra.*` records. Health endpoint smoke-tested.
+  `apraqa.*` records. Health endpoint smoke-tested.
 - **PR boundary:** one TF PR; `plan` reviewed.
 - **Reverse (code):** revert the PR.
 - **Reverse (infra):** **Lambda rollback = alias → previous version** (fast, no

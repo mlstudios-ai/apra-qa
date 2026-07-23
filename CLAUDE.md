@@ -7,7 +7,7 @@ Project instructions for Claude Code. Read this before making changes.
 ## 1. What this is
 
 An agentic RAG system over Australian prudential (APRA) standards, deployed at
-**https://apra.mlstudios.ai**.
+**https://apraqa.mlstudios.ai**.
 
 A user asks a regulatory question. A LangGraph agent plans, retrieves from the
 standards corpus, reorders and reasons across the retrieved material, and returns a
@@ -133,7 +133,7 @@ CLAUDE.md
 ## 5. Architecture
 
 ```
-apra.mlstudios.ai (Route53)
+apraqa.mlstudios.ai (Route53)
    └─ CloudFront
         ├─ /*      → S3 (Next.js static export, OAC)
         └─ /api/*  → Lambda Function URL (OAC, RESPONSE_STREAM)
@@ -341,7 +341,7 @@ Root `mlstudios.ai` exists in Route53 but is not live. Terraform must:
 
 - Look up the existing hosted zone via a `data` source — **do not create it**, do not
   manage other records in it
-- Request an ACM certificate for `apra.mlstudios.ai` in `us-east-1`, DNS validated
+- Request an ACM certificate for `apraqa.mlstudios.ai` in `us-east-1`, DNS validated
 - Create the validation CNAME and A/AAAA alias records to CloudFront
 - Leave the rest of the zone untouched
 

@@ -46,7 +46,7 @@ class Settings(BaseSettings):
 
     # --- Pinecone ---
     pinecone_api_key: str = ""
-    pinecone_index_name: str = "apraqa-standards"
+    pinecone_index_name: str = "apraqa"  # the Step-4 index (2,430 vectors, ns v1)
     pinecone_namespace: str = "v1"
     pinecone_cloud: str = "aws"
     # NOT ap-southeast-2 on purpose: Pinecone serverless offers only us-east-1 / us-west-2 /
@@ -92,6 +92,17 @@ class Settings(BaseSettings):
     langfuse_host: str = "https://cloud.langfuse.com"
     langfuse_environment: str = "local"  # local | dev | prod — groups traces per env
 
+    # --- State / persistence (DynamoDB, §6) ---
+    # Empty => in-memory checkpointer (local dev: threads live for the process). Set on
+    # Lambda: containers come and go, so multiturn needs shared persistence.
+    ddb_checkpointer_table: str = ""
+    checkpoint_ttl_seconds: int = 86400  # conversations expire with the 24h session window
+
+    # --- Secrets (§2.8 — Secrets Manager, never Lambda env vars) ---
+    # Set on Lambda; empty locally (.env carries the keys). When set, get_settings()
+    # overlays the secret's JSON fields (Pinecone / Langfuse keys) onto these settings.
+    secrets_manager_secret_id: str = ""
+
     @model_validator(mode="after")
     def _fill_empty_model_ids(self) -> "Settings":
         # .env may ship these keys empty; fall back to the default rather than "".
@@ -104,6 +115,30 @@ class Settings(BaseSettings):
         return self
 
 
+def overlay_secrets(settings: Settings, secret_json: str) -> Settings:
+    """Rebuild settings with fields from the Secrets Manager payload applied.
+
+    Only keys that are real Settings fields are used (init kwargs beat env in pydantic
+    settings), so the secret can carry exactly the sensitive values — pinecone_api_key,
+    langfuse_public_key, langfuse_secret_key — and nothing else leaks in. Pure and
+    unit-tested; the boto3 fetch lives in get_settings.
+    """
+    import json
+
+    values = json.loads(secret_json)
+    fields = {k.lower(): v for k, v in values.items() if k.lower() in Settings.model_fields}
+    return Settings(**fields)
+
+
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    settings = Settings()
+    # Deployed environments only: local dev reads keys from .env directly, and must not
+    # require AWS reachability (or the secret existing) just to import the app.
+    if settings.app_env != "local" and settings.secrets_manager_secret_id:  # pragma: no cover
+        import boto3
+
+        client = boto3.client("secretsmanager", region_name=settings.aws_region)
+        payload = client.get_secret_value(SecretId=settings.secrets_manager_secret_id)
+        settings = overlay_secrets(settings, payload["SecretString"])
+    return settings

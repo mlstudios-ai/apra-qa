@@ -22,7 +22,7 @@ A running record of what each build step delivered and **where to look to confir
 | 7 | Bedrock Guardrail | ✅ wired + verified | — |
 | 8 | Langfuse tracing | ✅ wired + verified (local) | — |
 | 9 | FastAPI + Dockerfile (LWA) | ✅ streaming verified (local) | — |
-| 10 | Deploy to dev (edge + compute) | ⬜ not started | — |
+| 10 | Deploy to dev (edge + compute) | ✅ applied + verified (PR open) | — |
 | 11 | Cognito + session + quotas + cap | ⬜ not started | — |
 | 12 | Eval gate + promote to prod | ⬜ not started | — |
 | 13 | Alarms, dashboard, runbook, DR | ⬜ not started | — |
@@ -77,6 +77,61 @@ aws dynamodb describe-table --table-name apraqa-tflock --region ap-southeast-2 \
 **Verified:** versioning Enabled · AES256 · public access fully blocked · state object
 present with a VersionId · **lock negative test** (a held lock blocked `terraform plan`)
 · bootstrap re-plan shows no drift.
+
+---
+
+## Step 10 — Deploy to dev (edge + compute) ✅ APPLIED + VERIFIED LIVE (2026-07-23)
+
+**Live at https://apraqa.mlstudios.ai** (subdomain changed apra→apraqa mid-step: prefix
+consistency + avoids reading as APRA-affiliated).
+
+**Verified (all through the real edge):**
+- `GET /api/health` → `200 {"pinecone":"ok","bedrock":"ok"}` over the custom domain ✅
+- Streaming through CloudFront is incremental: status frame 0.16s, **first token 3.1s**,
+  424 tokens over ~24s, terminal `done` ✅
+- **Negative test:** direct Function URL → **403** (AWS_IAM + OAC only) ✅
+- **Alias rollback drill:** `live`→v1 → logs show `Version: 1` invocations (v1's own
+  startup crash, observably different) → `live`→v2 → healthy. Rollback is an alias move,
+  proven ✅
+- `scripts/smoke.sh` encodes all three checks (reused by deploy.yml at Step 12).
+
+**Live-fire findings (each now fixed in code/TF + tests where applicable):**
+1. Docker provenance/sbom attestations → OCI image index → Lambda `CreateFunction`
+   rejects it. `build-push.sh` passes `--provenance=false --sbom=false`.
+2. Lambda has no `.env`: config-default Pinecone index (`apraqa-standards`, stale) →
+   startup crash 404. Index/namespace now explicit Lambda env vars; default corrected.
+3. **CloudFront OAC on a Function URL needs BOTH grants** — `lambda:InvokeFunctionUrl`
+   AND `lambda:InvokeFunction` (AWS docs give both; URL-only ⇒ every request 403s).
+4. **OAC + POST requires the client to send `x-amz-content-sha256`** (SHA-256 of body) —
+   Lambda rejects unsigned payloads. smoke.sh + chat.py send it; **the Step-14 frontend
+   must too** (Web Crypto).
+5. Deploy flow must move the `live` alias after apply (`ignore_changes` keeps TF off it);
+   deploy.yml owns this at Step 12.
+
+**Where to verify (human):**
+```
+curl https://apraqa.mlstudios.ai/api/health
+scripts/chat.py https://apraqa.mlstudios.ai      # live conversation
+scripts/smoke.sh                                  # all three checks
+aws lambda get-alias --function-name apraqa-dev-api --name live   # current version
+```
+Console: CloudFront → distribution (aliases apraqa.mlstudios.ai, 2 origins w/ OAC);
+Lambda → apraqa-dev-api (alias live, concurrency 2); DynamoDB → apraqa-dev-checkpoints;
+Secrets Manager → apraqa-dev-app; Route53 → apraqa records only.
+
+**Built (branch `step-10-deploy-dev`):** app — `DynamoDBSaver` (own impl; community pkg
+stale at langgraph 0.2.x), Secrets Manager overlay in `get_settings()`, msgpack
+allow-list for state types, OTel noise filter. Terraform — lambda.tf (arm64,
+RESPONSE_STREAM, `live` alias, reserved_concurrency=2), Function URL AWS_IAM behind
+CloudFront OAC, one distribution for SPA+API (security headers, logs bucket, PriceClass
+All), dns.tf conditional on `hosted_zone_name` (fork-friendly), checkpointer table (TTL),
+secrets container, least-privilege runtime role. Scripts — `build-push.sh` (linux/arm64
+pinned, digest out), `put-secrets.sh`, `smoke.sh`, `chat.py`. CI — tfsec gate was
+vacuous (`tfsec terraform/` scans nothing; no .tf in parent dir); now per-project scans
+with 14 inline `#tfsec:ignore` rationales. 68 unit tests.
+
+**Known gaps accepted:** /api/chat public until Step 11 (ACCEPTED_RISKS.md — concurrency=2
++ recursion limit + budget alarm bound it). Secrets Manager ~$0.40/mo new recurring.
 
 ---
 
@@ -415,3 +470,13 @@ aws ecr describe-repositories --repository-names apraqa-app --region ap-southeas
 # after re-apply (resource-scoped view works with the singular call):
 aws budgets describe-budget --account-id <account-id> --budget-name apraqa-monthly-dev
 ```
+
+**Addendum (post-deploy, user-found):** capability answers ("what do you cover?") listed
+topics from model knowledge, not the index. Fixed: `scripts/corpus-manifest.py` generates
+`prompts/corpus.md` (89 standards) with the ingestion extractor; loader substitutes at
+`{{corpus}}`; prompt forbids claiming coverage beyond it. Surfaced two real bugs: the
+extractor missed all 51 **Reporting Standards** (no citation metadata since Step 4 —
+regex widened, `--force` re-ingest repaired the index, ~$0.35), and `delete_doc` broke
+on current pinecone SDK `ListItem` pages (coerced; regression test). Live-verified: the
+deployed capability answer's 15 claimed standards all present in the manifest. Adds
+~1.2k tokens to the Haiku routing hop (~$0.002/turn).
