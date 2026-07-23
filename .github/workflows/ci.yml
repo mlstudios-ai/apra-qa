@@ -78,7 +78,12 @@ jobs:
           curl -sSLf -o /tmp/tfsec \
             "https://github.com/aquasecurity/tfsec/releases/download/${TFSEC_VERSION}/tfsec-linux-amd64"
           chmod +x /tmp/tfsec
-          /tmp/tfsec terraform/ --no-color
+          # Scan each Terraform PROJECT dir explicitly: tfsec does not descend from a
+          # parent that has no .tf files, so `tfsec terraform/` scanned nothing (found
+          # at Step 10 — the gate was silently vacuous). Findings are suppressed only
+          # by inline `#tfsec:ignore:<rule>` comments carrying a rationale.
+          /tmp/tfsec terraform/bootstrap --no-color
+          /tmp/tfsec terraform/envs/dev --no-color
 
       # OIDC — no stored AWS keys. Read-only CI role (plan, never apply).
       - name: Configure AWS credentials (OIDC)

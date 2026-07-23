@@ -11,6 +11,9 @@ resource "aws_ecr_repository" "app" {
     scan_on_push = true
   }
 
+  # SSE-S3-equivalent AES256: images are built from a public repo — no secret material —
+  # so a customer KMS key is cost/complexity without benefit.
+  #tfsec:ignore:aws-ecr-repository-customer-key
   encryption_configuration {
     encryption_type = "AES256"
   }
