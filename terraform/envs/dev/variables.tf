@@ -69,9 +69,9 @@ variable "hosted_zone_name" {
 }
 
 variable "app_subdomain" {
-  description = "Subdomain for the app under hosted_zone_name (apra => apra.example.com). Ignored when hosted_zone_name is empty."
+  description = "Subdomain for the app under hosted_zone_name (apraqa => apraqa.example.com). Ignored when hosted_zone_name is empty."
   type        = string
-  default     = "apra"
+  default     = "apraqa"
 }
 
 variable "guardrail_grounding_threshold" {

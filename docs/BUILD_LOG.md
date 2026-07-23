@@ -104,7 +104,7 @@ approval for the apply was pending when the session ended.**
 3. `scripts/put-secrets.sh` (values from repo .env → apraqa-dev-app)
 4. `scripts/smoke.sh` (health + streaming + Function-URL-403 negative)
 5. Alias rollback drill (PLAN Step 10): repoint `live` alias to a prior version + back
-6. `scripts/chat.py https://apra.mlstudios.ai` — user conversation on the live stack
+6. `scripts/chat.py https://apraqa.mlstudios.ai` — user conversation on the live stack
 7. BUILD_LOG verification section + PR
 
 **Known gaps accepted:** /api/chat public until Step 11 (ACCEPTED_RISKS.md — concurrency=2
