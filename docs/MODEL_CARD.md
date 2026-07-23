@@ -35,7 +35,8 @@ normally.
 
 - **Retrieval score threshold:** 0.45 — below this the corpus is treated as silent and the
   request is refused (in-corpus queries score ~0.6–0.76, out-of-corpus ~0.2–0.38).
-- **Bedrock contextual-grounding thresholds (retuned 2026-07-24):** **GROUNDING ≥ 0.55,
+- **Contextual-grounding check DISABLED 2026-07-24 (user decision):** persistent false positives on correct synthesised answers. Grounding now rests on the strict prompt + retrieval-score threshold; input-side screening (PII/attack/topics) stays on. Threshold below is retained for a one-flag re-enable.
+- **Bedrock contextual-grounding thresholds (retuned 2026-07-24, currently inactive):** **GROUNDING ≥ 0.55,
   RELEVANCE ≥ 0.5** (grounding was 0.7 at Step 7). Live blocking of correct answers showed
   synthesised/markdown-formatted drafts score 0.5–0.65 against long legalese passages
   (controlled test: identical facts scored 1.0 plain vs 0.79 markdown). Fabricated answers

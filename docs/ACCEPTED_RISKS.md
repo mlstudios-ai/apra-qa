@@ -83,3 +83,13 @@ Each carries an inline `#tfsec:ignore:` at the resource with the same rationale.
   judge). Accepted as the price of §2.9 "nothing reaches production without the gate".
   *Trigger:* merge frequency makes it material — subset the gate set, keep the full
   set nightly.
+- **Output-side contextual-grounding guardrail is OFF** (user decision 2026-07-24).
+  It repeatedly false-positived on correct answers — synthesised/formatted drafts score
+  0.5-0.65 grounding against long legalese passages, and no threshold/prompt tuning made
+  it reliable without risking under-blocking. Grounding is still enforced by the strict
+  generation prompt (answer only from retrieved context) + the retrieval-score threshold
+  (refuse when nothing relevant is retrieved). The INPUT guardrail (PII masking,
+  prompt-attack filter, denied-topic/advice screening) stays ON. The grounding resource
+  stays provisioned at zero idle cost — re-enable is one flag (grounding_check_enabled).
+  *Trigger to revisit:* evidence of ungrounded answers in the audit trail, or a move to
+  higher-stakes use.

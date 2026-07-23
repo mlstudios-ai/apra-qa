@@ -254,3 +254,13 @@ def test_retrieve_node_skips_screen_when_unconfigured() -> None:
         retrieve_node({"messages": [HumanMessage(content="q")]}, deps)
     except AttributeError:
         pass  # reached retrieve_chunks with the None index — screen was skipped
+
+
+def test_make_guardrail_stubs_grounding_when_check_disabled() -> None:
+    # User decision 2026-07-24: grounding check off by default; input screening unaffected.
+    from app.agent.deps import _make_guardrail
+    from app.core.config import Settings
+
+    s = Settings(_env_file=None, grounding_check_enabled=False, bedrock_guardrail_id="g")
+    verdict = _make_guardrail(s)("any draft", "any context", "any query")
+    assert verdict.grounded is True and verdict.action == "DISABLED"

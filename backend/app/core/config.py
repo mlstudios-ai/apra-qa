@@ -83,7 +83,12 @@ class Settings(BaseSettings):
     # Cost brake: off => the no-op stub, ZERO ApplyGuardrail calls. Never silently off — a
     # disabled guardrail logs a warning and drops grounding to prompt + retrieval threshold
     # only (see docs/ACCEPTED_RISKS.md). Default on.
-    guardrail_enabled: bool = True
+    guardrail_enabled: bool = True  # master switch for ALL guardrails
+    # Output-side contextual-grounding check. OFF by default (user decision 2026-07-24):
+    # it false-positived on correct synthesised/formatted answers, and grounding is still
+    # enforced by the strict prompt + retrieval-score threshold. Resource stays
+    # provisioned (zero idle cost) so this is a one-flag re-enable. See ACCEPTED_RISKS.
+    grounding_check_enabled: bool = False
     bedrock_guardrail_id: str = ""  # `scripts/tf.sh dev output guardrail_id`
     bedrock_guardrail_version: str = "1"  # published version; never DRAFT in prod
     bedrock_guardrail_region: str = ""  # where TF created it; defaults to aws_region

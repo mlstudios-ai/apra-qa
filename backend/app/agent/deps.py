@@ -48,12 +48,16 @@ def stub_guardrail(draft: str, context: str, query: str) -> GuardrailVerdict:  #
 
 
 def _make_guardrail(settings: Settings) -> GuardrailFn:  # pragma: no cover - real I/O wiring
-    """Real guardrail when enabled + configured; otherwise the no-op stub (never silent)."""
-    if not settings.guardrail_enabled:
+    """The output-side contextual-grounding check when enabled + configured; otherwise the
+    no-op stub (never silent). Input-side screening (PII/topics/attack) is separate."""
+    if not settings.guardrail_enabled or not settings.grounding_check_enabled:
         logger.warning(
-            "Bedrock guardrail DISABLED (guardrail_enabled=false) — grounding falls back to "
-            "the strict prompt + retrieval threshold only, not the independent check. "
-            "Deliberate cost lever; see docs/ACCEPTED_RISKS.md."
+            "Contextual-grounding check OFF (grounding_check_enabled=%s, guardrail_enabled=%s) "
+            "— grounding rests on the strict prompt + retrieval-score threshold, not the "
+            "independent check. Deliberate; see docs/ACCEPTED_RISKS.md. Input-side screening "
+            "(PII / prompt-attack / denied topics) is unaffected.",
+            settings.grounding_check_enabled,
+            settings.guardrail_enabled,
         )
         return stub_guardrail
     if not settings.bedrock_guardrail_id:
