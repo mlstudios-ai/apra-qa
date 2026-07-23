@@ -470,3 +470,13 @@ aws ecr describe-repositories --repository-names apraqa-app --region ap-southeas
 # after re-apply (resource-scoped view works with the singular call):
 aws budgets describe-budget --account-id <account-id> --budget-name apraqa-monthly-dev
 ```
+
+**Addendum (post-deploy, user-found):** capability answers ("what do you cover?") listed
+topics from model knowledge, not the index. Fixed: `scripts/corpus-manifest.py` generates
+`prompts/corpus.md` (89 standards) with the ingestion extractor; loader substitutes at
+`{{corpus}}`; prompt forbids claiming coverage beyond it. Surfaced two real bugs: the
+extractor missed all 51 **Reporting Standards** (no citation metadata since Step 4 —
+regex widened, `--force` re-ingest repaired the index, ~$0.35), and `delete_doc` broke
+on current pinecone SDK `ListItem` pages (coerced; regression test). Live-verified: the
+deployed capability answer's 15 claimed standards all present in the manifest. Adds
+~1.2k tokens to the Haiku routing hop (~$0.002/turn).
