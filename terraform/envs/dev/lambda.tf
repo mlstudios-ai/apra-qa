@@ -55,6 +55,12 @@ resource "aws_lambda_function" "api" {
       PINECONE_NAMESPACE   = var.pinecone_namespace
       LANGFUSE_ENVIRONMENT = var.environment
       LOG_LEVEL            = "INFO"
+      # Auth + quotas (§12, §13). The demo password is NOT here — Secrets Manager only.
+      COGNITO_USER_POOL_ID       = aws_cognito_user_pool.app.id
+      COGNITO_CLIENT_ID          = aws_cognito_user_pool_client.app.id
+      DDB_QUOTA_TABLE            = aws_dynamodb_table.quota.name
+      DDB_AUDIT_TABLE            = aws_dynamodb_table.audit.name
+      GLOBAL_DAILY_SPEND_CAP_USD = var.global_daily_spend_cap_usd
     }
   }
 

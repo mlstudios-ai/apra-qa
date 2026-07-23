@@ -62,12 +62,10 @@ Each carries an inline `#tfsec:ignore:` at the resource with the same rationale.
   fully retired.
 - **Deployer trust policy has no MFA/ExternalId condition.** Kept frictionless for frequent
   local Terraform runs in a dev account. *Trigger:* production or shared use.
-- **`/api/chat` is publicly reachable, unauthenticated and unquota'd, between Step 10
-  (deploy) and Step 11 (Cognito + quotas + global cap).** Deliberate call (2026-07-23):
-  the dev URL is unlisted, and spend during the gap is bounded by Lambda
-  `reserved_concurrency = 2` (the hard cap on parallel model calls), the graph recursion
-  limit (8), the 120s function timeout, and the $30/mo budget alarm. *Trigger:* any sign
-  of traffic that isn't ours — raise concurrency to 0 (kill switch) or fast-track Step 11.
+- **~~`/api/chat` public without auth/quota between Steps 10 and 11~~ — CLOSED 2026-07-23:**
+  Step 11 landed same-day (Cognito JWT + session quota + global daily cap, cap-fires
+  drill passed). Kept for the record; the window existed for hours, bounded by
+  reserved_concurrency=2 + recursion limit + budget alarm.
 - **No provisioned concurrency on the API Lambda (cold start ~5s + secret/graph init).**
   Scale-to-zero is a §2 non-negotiable and the demo tolerates a cold first request;
   provisioned concurrency would be an always-on cost. *Trigger:* demo feedback that the

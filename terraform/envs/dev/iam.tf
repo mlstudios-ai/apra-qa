@@ -73,6 +73,27 @@ data "aws_iam_policy_document" "api_lambda" {
     resources = [aws_dynamodb_table.checkpointer.arn]
   }
 
+  # Quota + spend counters: read/create/atomic-update. Audit: append-only (PutItem —
+  # the runtime can write records but never read or alter the trail).
+  statement {
+    sid       = "Quota"
+    actions   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"]
+    resources = [aws_dynamodb_table.quota.arn]
+  }
+
+  statement {
+    sid       = "AuditAppend"
+    actions   = ["dynamodb:PutItem"]
+    resources = [aws_dynamodb_table.audit.arn]
+  }
+
+  # Session exchange (§12): the ONE admin auth call, on this pool only.
+  statement {
+    sid       = "CognitoSessionExchange"
+    actions   = ["cognito-idp:AdminInitiateAuth"]
+    resources = [aws_cognito_user_pool.app.arn]
+  }
+
   # Runtime secrets — this one secret, read-only.
   statement {
     sid       = "Secrets"

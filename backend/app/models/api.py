@@ -21,3 +21,14 @@ class ChatDone(BaseModel):
     answer: str
     citations: list[CitationOut] = []
     correlation_id: str
+    quota_remaining: int | None = None  # §12: remaining count shown in the UI
+
+
+class SessionResponse(BaseModel):
+    """POST /api/session — server-side auth exchange (§12). The demo credentials never
+    leave the server; the browser receives only this."""
+
+    token: str  # Cognito access token ("" when auth is disabled locally)
+    session_id: str
+    quota_remaining: int
+    expires_in: int  # token lifetime, seconds

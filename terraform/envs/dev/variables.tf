@@ -86,6 +86,12 @@ variable "pinecone_namespace" {
   default     = "v1"
 }
 
+variable "global_daily_spend_cap_usd" {
+  description = "Global daily model-spend cap (§13) — requests are refused BEFORE model invocation once today's estimated spend passes this. The real protection given every visitor shares one Cognito user."
+  type        = number
+  default     = 5
+}
+
 variable "guardrail_grounding_threshold" {
   description = "Bedrock contextual-grounding threshold (0-1): drafts scoring below are blocked as ungrounded => refuse. Tuned against the eval set (docs/MODEL_CARD.md)."
   type        = number

@@ -14,6 +14,7 @@ import hashlib
 import json
 import sys
 import time
+import urllib.error
 import urllib.request
 import uuid
 
@@ -25,17 +26,40 @@ BOLD = "\033[1m"
 RESET = "\033[0m"
 
 
-def turn(message: str) -> None:
-    body = json.dumps({"message": message, "thread_id": THREAD}).encode()
+def open_session() -> tuple[str, str, int]:
+    """POST /api/session — auto-login (§12). Returns (token, session_id, remaining)."""
+    body = b"{}"
     req = urllib.request.Request(
-        f"{BASE}/api/chat",
+        f"{BASE}/api/session",
         data=body,
         headers={
             "content-type": "application/json",
-            # Required through CloudFront OAC: Lambda rejects unsigned POST payloads,
-            # so the client sends the body hash for CloudFront's SigV4. Harmless locally.
             "x-amz-content-sha256": hashlib.sha256(body).hexdigest(),
         },
+        method="POST",
+    )
+    with urllib.request.urlopen(req) as resp:
+        data = json.load(resp)
+    return data["token"], data["session_id"], data["quota_remaining"]
+
+
+def turn(message: str, token: str, session_id: str) -> None:
+    body = json.dumps({"message": message, "thread_id": THREAD}).encode()
+    headers = {
+        "content-type": "application/json",
+        # Required through CloudFront OAC: Lambda rejects unsigned POST payloads,
+        # so the client sends the body hash for CloudFront's SigV4. Harmless locally.
+        "x-amz-content-sha256": hashlib.sha256(body).hexdigest(),
+        "x-session-id": session_id,
+    }
+    if token:
+        # X-Auth-Token, not Authorization: CloudFront OAC replaces Authorization with
+        # its own SigV4 signature on the way to the Function URL.
+        headers["x-auth-token"] = token
+    req = urllib.request.Request(
+        f"{BASE}/api/chat",
+        data=body,
+        headers=headers,
         method="POST",
     )
     t0 = time.time()
@@ -69,13 +93,23 @@ def turn(message: str) -> None:
                     print()
                     cites = ", ".join(c["label"] for c in data["citations"])
                     meta = f"path={data['path']}  {time.time() - t0:.1f}s"
+                    if data.get("quota_remaining") is not None:
+                        meta += f"  quota={data['quota_remaining']}"
                     if cites:
                         meta += f"\ncited: {cites}"
                     print(f"{DIM}{meta}{RESET}")
 
 
 def main() -> None:
-    print(f"APRA-QA chat — {BASE}  (thread {THREAD})\nEmpty line or Ctrl-C to quit.\n")
+    try:
+        token, session_id, remaining = open_session()
+    except urllib.error.HTTPError as e:
+        print(f"session unavailable: HTTP {e.code} — {e.read().decode()[:200]}")
+        sys.exit(1)
+    print(
+        f"APRA-QA chat — {BASE}  (thread {THREAD}, {remaining} questions available)\n"
+        "Empty line or Ctrl-C to quit.\n"
+    )
     while True:
         try:
             q = input(f"{BOLD}you>{RESET} ").strip()
@@ -85,7 +119,14 @@ def main() -> None:
         if not q:
             break
         try:
-            turn(q)
+            turn(q, token, session_id)
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode()[:300]
+            try:
+                detail = json.loads(detail).get("message", detail)
+            except ValueError:
+                pass
+            print(f"\n[{e.code}] {detail}")
         except Exception as e:  # noqa: BLE001 - CLI convenience
             print(f"\n[error] {e}")
         print()
