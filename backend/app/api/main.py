@@ -18,6 +18,7 @@ import boto3
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from app.agent.checkpointer import make_checkpointer
 from app.agent.deps import build_deps
 from app.agent.graph import build_graph
 from app.api.streaming import chat_events
@@ -30,7 +31,10 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:  # pragma: no cover - 
     # Build the agent once per warm container (deps hold the Bedrock/Pinecone clients).
     if not hasattr(app.state, "graph"):
         app.state.deps = build_deps(app.state.settings)
-        app.state.graph = build_graph(app.state.deps)
+        # DynamoDB checkpointer on Lambda (containers come and go); in-memory locally.
+        app.state.graph = build_graph(
+            app.state.deps, checkpointer=make_checkpointer(app.state.settings)
+        )
     yield
 
 

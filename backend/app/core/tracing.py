@@ -27,6 +27,22 @@ logger = logging.getLogger(__name__)
 _client: Any = None
 
 
+class _DropDetachNoise(logging.Filter):
+    """Drop OTel's per-request 'Failed to detach context' error.
+
+    Known cosmetic artifact of langfuse v4 (OTel-based) around sync generator streaming:
+    the span context is reset from a different asyncio context when the SSE generator
+    closes. Traces verified to export correctly regardless (Step 9 e2e). Filtered narrowly
+    so anything else that logger raises still surfaces — this must not hide real errors.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return "Failed to detach context" not in record.getMessage()
+
+
+logging.getLogger("opentelemetry.context").addFilter(_DropDetachNoise())
+
+
 def tracing_enabled(settings: Settings) -> bool:
     return bool(
         settings.langfuse_enabled and settings.langfuse_public_key and settings.langfuse_secret_key

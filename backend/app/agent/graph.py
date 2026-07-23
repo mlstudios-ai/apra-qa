@@ -13,6 +13,7 @@ from typing import Any
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, StateGraph
 
+from app.agent.checkpointer import state_serializer
 from app.agent.deps import AgentDeps
 from app.agent.nodes.agent import agent_node
 from app.agent.nodes.cite import cite_node
@@ -65,4 +66,6 @@ def build_graph(deps: AgentDeps, checkpointer: Any = None) -> Any:  # noqa: ANN4
     g.add_edge("cite", END)
     g.add_edge("refuse", END)
 
-    return g.compile(checkpointer=checkpointer or MemorySaver())
+    # state_serializer registers our Pydantic state types with the in-memory saver too,
+    # so local dev matches the DynamoDB saver and the "unregistered type" warning is gone.
+    return g.compile(checkpointer=checkpointer or MemorySaver(serde=state_serializer()))
