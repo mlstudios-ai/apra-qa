@@ -119,30 +119,16 @@ Console: CloudFront → distribution (aliases apraqa.mlstudios.ai, 2 origins w/ 
 Lambda → apraqa-dev-api (alias live, concurrency 2); DynamoDB → apraqa-dev-checkpoints;
 Secrets Manager → apraqa-dev-app; Route53 → apraqa records only.
 
-**As of 2026-07-23, branch `step-10-deploy-dev` (3 commits, tree clean):**
-- `722e3e5` — app: `DynamoDBSaver` (own impl; community pkg stale at langgraph 0.2.x),
-  Secrets Manager overlay in `get_settings()` (gated `app_env != "local"`), msgpack
-  allow-list for `RetrievedChunk`/`Citation`, OTel detach-noise log filter. 68 tests.
-- `824fa67` — terraform envs/dev: lambda.tf (arm64, RESPONSE_STREAM, `live` alias,
-  reserved_concurrency=2), Function URL AWS_IAM + CloudFront OAC, cloudfront.tf (SPA+API
-  one distro, security headers, logs bucket), dns.tf (conditional on `hosted_zone_name`),
-  dynamodb.tf (checkpoints, TTL), secrets.tf, iam.tf (least-priv runtime role). Scripts:
-  `build-push.sh` (digest out, linux/arm64 pinned), `put-secrets.sh`, `smoke.sh`,
-  `chat.py` (promoted, takes base URL). **CI tfsec gate was vacuous** (`tfsec terraform/`
-  scans nothing — no .tf in parent); fixed to per-project scans + 14 inline rationales.
-- `87370cc` — tfvars example (domain vars). Local tfvars has `hosted_zone_name`.
-
-**State: `terraform plan` reviewed — 29 add / 0 change / 0 destroy. NOT applied; user
-approval for the apply was pending when the session ended.**
-
-**Resume sequence (in order):**
-1. `scripts/build-push.sh` → note `IMAGE_DIGEST=sha256:...`
-2. `scripts/tf.sh dev apply -var api_image_digest=<digest>` (ACM+CloudFront ~5-15 min)
-3. `scripts/put-secrets.sh` (values from repo .env → apraqa-dev-app)
-4. `scripts/smoke.sh` (health + streaming + Function-URL-403 negative)
-5. Alias rollback drill (PLAN Step 10): repoint `live` alias to a prior version + back
-6. `scripts/chat.py https://apraqa.mlstudios.ai` — user conversation on the live stack
-7. BUILD_LOG verification section + PR
+**Built (branch `step-10-deploy-dev`):** app — `DynamoDBSaver` (own impl; community pkg
+stale at langgraph 0.2.x), Secrets Manager overlay in `get_settings()`, msgpack
+allow-list for state types, OTel noise filter. Terraform — lambda.tf (arm64,
+RESPONSE_STREAM, `live` alias, reserved_concurrency=2), Function URL AWS_IAM behind
+CloudFront OAC, one distribution for SPA+API (security headers, logs bucket, PriceClass
+All), dns.tf conditional on `hosted_zone_name` (fork-friendly), checkpointer table (TTL),
+secrets container, least-privilege runtime role. Scripts — `build-push.sh` (linux/arm64
+pinned, digest out), `put-secrets.sh`, `smoke.sh`, `chat.py`. CI — tfsec gate was
+vacuous (`tfsec terraform/` scans nothing; no .tf in parent dir); now per-project scans
+with 14 inline `#tfsec:ignore` rationales. 68 unit tests.
 
 **Known gaps accepted:** /api/chat public until Step 11 (ACCEPTED_RISKS.md — concurrency=2
 + recursion limit + budget alarm bound it). Secrets Manager ~$0.40/mo new recurring.
