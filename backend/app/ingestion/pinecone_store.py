@@ -53,10 +53,16 @@ def fetch_doc_hash(index: Any, namespace: str, doc_id: str) -> str | None:  # no
 
 
 def delete_doc(index: Any, namespace: str, doc_id: str) -> None:  # noqa: ANN401
-    """Delete all chunks for a document by id prefix (serverless-compatible)."""
+    """Delete all chunks for a document by id prefix (serverless-compatible).
+
+    ``index.list`` pages yield plain id strings in older pinecone SDKs but ``ListItem``
+    objects in current ones — coerce either to the id string, or ``delete`` fails with
+    a JSON serialization error (hit live at Step 10's force re-ingest; the path is never
+    exercised by a fresh ingest).
+    """
     ids: list[str] = []
     for page in index.list(prefix=f"{doc_id}#", namespace=namespace):
-        ids.extend(page)
+        ids.extend(str(getattr(item, "id", item)) for item in page)
     if ids:
         index.delete(ids=ids, namespace=namespace)
 

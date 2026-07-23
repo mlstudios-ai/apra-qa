@@ -26,3 +26,21 @@ def test_extract_handles_cps_prefix() -> None:
 
 def test_extract_returns_none_when_absent() -> None:
     assert extract_standard_id_title("Just some text with no standard header") == (None, None)
+
+
+def test_extract_handles_reporting_standards() -> None:
+    # 51 of the 91 corpus docs are Reporting Standards; the Prudential-only pattern left
+    # them without citation metadata (found at Step 10 while building the corpus prompt).
+    standard_id, title = extract_standard_id_title(
+        "Determination No. 8\nReporting Standard ARS 118.0 Off-balance Sheet Business"
+    )
+    assert standard_id == "ARS 118.0"
+    assert title == "Off-balance Sheet Business"
+
+
+def test_extract_handles_letter_suffixed_reporting_ids() -> None:
+    standard_id, title = extract_standard_id_title(
+        "Reporting Standard ARS 731.3A International Banking Statistics – Domestic Entity"
+    )
+    assert standard_id == "ARS 731.3A"
+    assert title == "International Banking Statistics – Domestic Entity"

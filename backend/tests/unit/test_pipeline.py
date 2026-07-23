@@ -147,3 +147,26 @@ def test_build_document_vectors_rejects_count_mismatch() -> None:
     chunk = Chunk(id="A#0", doc_id="A", chunk_index=0, text="x", source_file="A.docx")
     with pytest.raises(ValueError, match="mismatch"):
         build_document_vectors([chunk], [], "hash", "2026-01-01T00:00:00Z")
+
+
+def test_delete_doc_coerces_list_items_to_ids() -> None:
+    # Current pinecone SDKs yield ListItem objects from index.list(); older ones yield
+    # strings. delete must receive plain ids either way (live failure at Step 10).
+    from types import SimpleNamespace
+
+    from app.ingestion.pinecone_store import delete_doc
+
+    class _FakeIndex:
+        def __init__(self) -> None:
+            self.deleted: list[str] = []
+
+        def list(self, prefix: str, namespace: str):
+            yield [SimpleNamespace(id="D#0"), SimpleNamespace(id="D#1")]  # object form
+            yield ["D#2"]  # legacy string form
+
+        def delete(self, ids: list[str], namespace: str) -> None:
+            self.deleted = ids
+
+    index = _FakeIndex()
+    delete_doc(index, "v1", "D")
+    assert index.deleted == ["D#0", "D#1", "D#2"]
