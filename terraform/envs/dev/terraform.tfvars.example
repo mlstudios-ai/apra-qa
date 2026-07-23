@@ -17,3 +17,6 @@ deployer_role_arn = "arn:aws:iam::<account-id>:role/apraqa-deployer"
 # point; tuned against the eval set in Step 7 PR-B and recorded in docs/MODEL_CARD.md.
 # guardrail_grounding_threshold = 0.7
 # guardrail_relevance_threshold = 0.5
+# Existing Route53 zone for the app's subdomain (empty = deploy on *.cloudfront.net).
+hosted_zone_name = ""
+app_subdomain    = "apra"
