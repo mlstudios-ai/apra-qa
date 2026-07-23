@@ -131,7 +131,11 @@ def _tool_call_msg(*call_ids: str) -> AIMessage:
 
 
 def test_cite_node_closes_tool_loop_with_answer() -> None:
-    state = {"draft": "answer", "retrieved": [_chunk("A", 0, "APS 110")], "messages": [_tool_call_msg()]}
+    state = {
+        "draft": "answer",
+        "retrieved": [_chunk("A", 0, "APS 110")],
+        "messages": [_tool_call_msg()],
+    }
     out = cite_node(state, None)
     (tool_msg,) = out["messages"]
     assert isinstance(tool_msg, ToolMessage)
@@ -177,7 +181,9 @@ def test_cite_node_answers_every_parallel_tool_call() -> None:
 
 
 def test_refuse_node_answers_every_parallel_tool_call() -> None:
-    deps = SimpleNamespace(settings=SimpleNamespace(refusal_string="I don't have the information to answer this."))
+    deps = SimpleNamespace(
+        settings=SimpleNamespace(refusal_string="I don't have the information to answer this.")
+    )
     out = refuse_node({"messages": [_tool_call_msg("call_1", "call_2")]}, deps)
     assert [m.tool_call_id for m in out["messages"]] == ["call_1", "call_2"]
 

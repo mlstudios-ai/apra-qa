@@ -69,7 +69,5 @@ def repaired_history(messages: Sequence[AnyMessage]) -> list[AnyMessage]:
         for call in getattr(msg, "tool_calls", None) or []:
             call_id = call.get("id")
             if call_id is not None and call_id not in answered:
-                out.append(
-                    ToolMessage(content="(no result recorded)", tool_call_id=str(call_id))
-                )
+                out.append(ToolMessage(content="(no result recorded)", tool_call_id=str(call_id)))
     return out
