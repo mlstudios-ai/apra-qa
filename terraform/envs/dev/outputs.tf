@@ -53,6 +53,16 @@ output "app_secret_id" {
   value       = aws_secretsmanager_secret.app.id
 }
 
+output "cognito_user_pool_id" {
+  description = "Cognito user pool id (COGNITO_USER_POOL_ID; scripts/setup-demo-user.sh)."
+  value       = aws_cognito_user_pool.app.id
+}
+
+output "cognito_client_id" {
+  description = "Cognito app client id (COGNITO_CLIENT_ID)."
+  value       = aws_cognito_user_pool_client.app.id
+}
+
 output "web_bucket" {
   description = "S3 bucket for the static frontend (Step 14 uploads here)."
   value       = aws_s3_bucket.web.id

@@ -59,7 +59,9 @@ def _chunk_text(message: Any) -> str:
     return str(content)
 
 
-def _done_payload(final_state: dict[str, Any], correlation_id: str) -> dict[str, Any]:
+def _done_payload(
+    final_state: dict[str, Any], correlation_id: str, quota_remaining: int | None
+) -> dict[str, Any]:
     citations = [
         CitationOut(label=c.label(), standard_id=c.standard_id, title=c.title)
         for c in (final_state.get("citations") or [])
@@ -69,6 +71,7 @@ def _done_payload(final_state: dict[str, Any], correlation_id: str) -> dict[str,
         answer=final_state.get("answer", ""),
         citations=citations,
         correlation_id=correlation_id,
+        quota_remaining=quota_remaining,
     ).model_dump()
 
 
@@ -81,6 +84,8 @@ def chat_events(
     session_id: str,
     user_id: str,
     correlation_id: str,
+    quota_remaining: int | None = None,
+    on_complete: Any = None,  # Callable[[dict], None]: spend + audit hooks (§13, §17)
 ) -> Iterator[str]:
     """Yield SSE frames: `token` events as the answer streams, then a terminal `done`."""
     graph_input = {"messages": [HumanMessage(content=message)]}
@@ -118,4 +123,6 @@ def chat_events(
                     yield _sse("status", _status_payload(node, update))
 
     final_state = graph.get_state(config).values
-    yield _sse("done", _done_payload(final_state, correlation_id))
+    if on_complete is not None:
+        on_complete(final_state)
+    yield _sse("done", _done_payload(final_state, correlation_id, quota_remaining))

@@ -20,7 +20,17 @@ HEALTH="$(curl -sf --max-time 30 "${APP_URL}/api/health")"
 echo "    ${HEALTH}"
 echo "$HEALTH" | grep -q '"status":"ok"' || { echo "FAIL: health not ok"; exit 1; }
 
-echo "==> [2/3] streaming: POST ${APP_URL}/api/chat"
+echo "==> [2/4] session: POST ${APP_URL}/api/session"
+SESSION_BODY="{}"
+SESSION_SHA="$(printf '%s' "$SESSION_BODY" | python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')"
+SESSION="$(curl -sf --max-time 30 -X POST "${APP_URL}/api/session" \
+  -H 'content-type: application/json' -H "x-amz-content-sha256: ${SESSION_SHA}" -d "$SESSION_BODY")"
+TOKEN="$(printf '%s' "$SESSION" | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')"
+SESSION_ID="$(printf '%s' "$SESSION" | python3 -c 'import json,sys; print(json.load(sys.stdin)["session_id"])')"
+REMAINING="$(printf '%s' "$SESSION" | python3 -c 'import json,sys; print(json.load(sys.stdin)["quota_remaining"])')"
+echo "    session ${SESSION_ID:0:8}… quota=${REMAINING}"
+
+echo "==> [3/4] streaming (authed): POST ${APP_URL}/api/chat"
 # Count token frames; require the terminal done frame with a path. --no-buffer matters:
 # a buffered proxy would deliver everything at once at the end (still >0 frames, so the
 # incremental proof is the CloudFront read timeout + LWA response_stream config, but a
@@ -30,16 +40,24 @@ BODY='{"message":"What are the minimum capital ratios under APS 110?","thread_id
 # SHA-256 in x-amz-content-sha256 for CloudFront's SigV4 to validate (AWS docs, found
 # live at Step 10). GETs need nothing. The frontend must do the same (Web Crypto).
 BODY_SHA="$(printf '%s' "$BODY" | python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')"
+AUTH_ARGS=()
+[ -n "$TOKEN" ] && AUTH_ARGS=(-H "authorization: Bearer ${TOKEN}")
 STREAM="$(curl -sN --no-buffer --max-time 90 -X POST "${APP_URL}/api/chat" \
-  -H 'content-type: application/json' -H "x-amz-content-sha256: ${BODY_SHA}" -d "$BODY")"
+  -H 'content-type: application/json' -H "x-amz-content-sha256: ${BODY_SHA}" \
+  -H "x-session-id: ${SESSION_ID}" "${AUTH_ARGS[@]}" -d "$BODY")"
 TOKENS="$(printf '%s' "$STREAM" | grep -c '^event: token' || true)"
 printf '%s' "$STREAM" | grep -q '^event: done' || { echo "FAIL: no done frame"; exit 1; }
 [ "$TOKENS" -gt 0 ] || { echo "FAIL: no token frames"; exit 1; }
 echo "    ${TOKENS} token frames + done frame"
 
-echo "==> [3/3] negative: direct Function URL must be blocked (AWS_IAM + OAC)"
+echo "==> [4/4] negatives: direct Function URL 403; unauthed chat 401"
 CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "${FUNCTION_URL}api/health")"
 [ "$CODE" = "403" ] || { echo "FAIL: direct Function URL returned ${CODE}, expected 403"; exit 1; }
-echo "    403 as required"
+if [ -n "$TOKEN" ]; then  # auth enabled (deployed) — a request without a token must 401
+  CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 -X POST "${APP_URL}/api/chat" \
+    -H 'content-type: application/json' -H "x-amz-content-sha256: ${BODY_SHA}" -d "$BODY")"
+  [ "$CODE" = "401" ] || { echo "FAIL: unauthed chat returned ${CODE}, expected 401"; exit 1; }
+fi
+echo "    403 + 401 as required"
 
 echo "==> smoke PASSED"

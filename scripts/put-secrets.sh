@@ -16,11 +16,16 @@ SECRET_ID="${1:-$("$SCRIPT_DIR/tf.sh" dev output -raw app_secret_id)}"
 
 # Parse .env with dotenv semantics (quotes, inline comments) — not `source`, which would
 # execute arbitrary content. Only the three expected keys are read; nothing is printed.
-PAYLOAD="$(python3 - "$REPO_ROOT/.env" <<'PY'
+# MERGES over the existing secret so keys owned by other scripts (the Cognito demo
+# password from setup-demo-user.sh) survive.
+CURRENT="$(aws secretsmanager get-secret-value --region "$AWS_REGION" \
+  --secret-id "$SECRET_ID" --query SecretString --output text 2>/dev/null || echo '{}')"
+PAYLOAD="$(python3 - "$REPO_ROOT/.env" "$CURRENT" <<'PY'
 import json, sys
 
 wanted = {"PINECONE_API_KEY", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"}
-values = {}
+values = json.loads(sys.argv[2] or "{}")
+found = set()
 for line in open(sys.argv[1]):
     line = line.strip()
     if not line or line.startswith("#") or "=" not in line:
@@ -36,8 +41,9 @@ for line in open(sys.argv[1]):
         value = value.split(" #", 1)[0].rstrip()
     if value:
         values[key.lower()] = value
+        found.add(key.lower())
 
-missing = {k.lower() for k in wanted} - set(values)
+missing = {k.lower() for k in wanted} - found
 if missing:
     sys.exit(f"missing values in .env: {', '.join(sorted(missing))}")
 print(json.dumps(values))

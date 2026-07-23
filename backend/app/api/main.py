@@ -1,29 +1,38 @@
 """FastAPI app — served on Lambda via the Lambda Web Adapter (§5), streaming responses.
 
 Routes:
-  GET  /api/health  — liveness + Bedrock/Pinecone reachability (the deploy smoke check).
-  POST /api/chat    — ask the agent; streams answer tokens as SSE, then a terminal `done`.
+  GET  /api/health   — liveness + Bedrock/Pinecone reachability (the deploy smoke check).
+  POST /api/session  — server-side Cognito auth exchange (§12): the browser gets a JWT +
+                       a server-issued session id; the demo credentials never leave here.
+  POST /api/chat     — ask the agent; streams SSE. Enforcement order (§12/§13):
+                       verify JWT → global daily cap (BEFORE any model call) → session
+                       quota (atomic decrement) → run the graph → record spend + audit.
 
-Auth (Cognito) and quotas land at Step 11; this step is the local, streaming service.
+Auth/quota/audit are individually disabled when unconfigured (local dev, unit tests);
+Terraform configures all of them in deployed environments.
 """
 
 from __future__ import annotations
 
+import time
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Annotated, Any
 
 import boto3
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Header, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.agent.checkpointer import make_checkpointer
 from app.agent.deps import build_deps
 from app.agent.graph import build_graph
 from app.api.streaming import chat_events
+from app.core import quota as quota_mod
+from app.core.audit import make_audit_store
+from app.core.auth import AuthError, auth_enabled, verify_token
 from app.core.config import Settings, get_settings
-from app.models.api import ChatRequest
+from app.models.api import ChatRequest, SessionResponse
 
 
 @asynccontextmanager
@@ -35,32 +44,162 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:  # pragma: no cover - 
         app.state.graph = build_graph(
             app.state.deps, checkpointer=make_checkpointer(app.state.settings)
         )
+    if not hasattr(app.state, "quota_store"):
+        app.state.quota_store = quota_mod.make_quota_store(app.state.settings)
+        app.state.audit_store = make_audit_store(app.state.settings)
     yield
 
 
-def create_app(settings: Settings | None = None, *, graph: Any = None, deps: Any = None) -> FastAPI:
+def _error(status: int, code: str, message: str) -> JSONResponse:
+    return JSONResponse(status_code=status, content={"error": code, "message": message})
+
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    graph: Any = None,
+    deps: Any = None,
+    quota_store: Any = None,
+    audit_store: Any = None,
+) -> FastAPI:
     app = FastAPI(title="APRA-QA", lifespan=_lifespan)
     app.state.settings = settings or get_settings()
     if graph is not None:  # test / injected wiring — skip the real build in lifespan
         app.state.graph = graph
         app.state.deps = deps
+    if quota_store is not None or graph is not None:
+        app.state.quota_store = quota_store
+        app.state.audit_store = audit_store
 
     @app.get("/api/health")
     def health(request: Request) -> JSONResponse:
         return _health(request.app.state)
 
-    @app.post("/api/chat")
-    def chat(req: ChatRequest, request: Request) -> StreamingResponse:
+    @app.post("/api/session")
+    def session(request: Request) -> Any:
+        """Auto-login (§12): AdminInitiateAuth with credentials from Secrets Manager.
+
+        Unauthenticated by design — it IS the login. Session creation is bounded by the
+        global daily cap so this endpoint can't be used to spend when the demo is capped.
+        """
         state = request.app.state
+        settings: Settings = state.settings
+        store = state.quota_store
+
+        if store is not None:
+            try:
+                store.check_daily_cap()
+            except quota_mod.DailyCapExceeded:
+                return _error(429, "demo_limit_reached", _CAP_MESSAGE)
+
+        token, expires_in = "", settings.session_ttl_seconds
+        if auth_enabled(settings):  # pragma: no cover - real Cognito I/O
+            if not settings.cognito_demo_password:
+                return _error(503, "auth_unconfigured", "Demo credentials not provisioned.")
+            idp = boto3.client("cognito-idp", region_name=settings.aws_region)
+            resp = idp.admin_initiate_auth(
+                UserPoolId=settings.cognito_user_pool_id,
+                ClientId=settings.cognito_client_id,
+                AuthFlow="ADMIN_USER_PASSWORD_AUTH",
+                AuthParameters={
+                    "USERNAME": settings.cognito_demo_username,
+                    "PASSWORD": settings.cognito_demo_password,
+                },
+            )
+            result = resp["AuthenticationResult"]
+            token = result["AccessToken"]
+            expires_in = int(result["ExpiresIn"])
+
+        if store is not None:
+            sq = store.create_session()
+            session_id, remaining = sq.session_id, sq.remaining
+        else:
+            session_id, remaining = uuid.uuid4().hex, settings.session_question_quota
+
+        return SessionResponse(
+            token=token, session_id=session_id, quota_remaining=remaining, expires_in=expires_in
+        )
+
+    @app.post("/api/chat")
+    def chat(
+        req: ChatRequest,
+        request: Request,
+        authorization: Annotated[str | None, Header()] = None,
+        x_session_id: Annotated[str | None, Header()] = None,
+    ) -> Any:
+        state = request.app.state
+        settings: Settings = state.settings
+        store = state.quota_store
+
+        # 1. Authentication (§12) — full verification on every request.
+        if auth_enabled(settings):
+            if not authorization or not authorization.startswith("Bearer "):
+                return _error(
+                    401, "unauthenticated", "Missing bearer token — POST /api/session first."
+                )
+            try:
+                verify_token(authorization.removeprefix("Bearer "), settings)
+            except AuthError:
+                return _error(
+                    401, "unauthenticated", "Invalid or expired token — POST /api/session again."
+                )
+
+        # 2. Global daily cap (§13) — before ANY model call. The real spend protection.
+        if store is not None:
+            try:
+                store.check_daily_cap()
+            except quota_mod.DailyCapExceeded:
+                return _error(429, "demo_limit_reached", _CAP_MESSAGE)
+
+        # 3. Session quota (§12) — atomic decrement; explicit when exhausted, never silent.
+        remaining: int | None = None
+        session_id = x_session_id or "local"
+        if store is not None:
+            if not x_session_id:
+                return _error(401, "no_session", "Missing X-Session-Id — POST /api/session first.")
+            try:
+                remaining = store.consume_question(x_session_id)
+            except quota_mod.QuotaExceeded:
+                return _error(
+                    429,
+                    "quota_exhausted",
+                    "This session's 50-question demo quota is used up. "
+                    "Start a new session tomorrow — the quota resets every 24 hours.",
+                )
+
         correlation_id = uuid.uuid4().hex
+        started = time.monotonic()
+
+        def _on_complete(final_state: dict[str, Any]) -> None:
+            # 4. Post-answer accounting: estimated spend onto today's counter (§13) and
+            # the §17 audit record. Both best-effort; never break the response.
+            if store is not None:
+                store.record_spend(
+                    quota_mod.estimate_cost_usd(
+                        req.message, final_state.get("answer", ""), settings
+                    )
+                )
+            if state.audit_store is not None:
+                state.audit_store.record(
+                    session_id=session_id,
+                    correlation_id=correlation_id,
+                    question=req.message,
+                    final_state=final_state,
+                    latency_ms=int((time.monotonic() - started) * 1000),
+                )
+
         events = chat_events(
             state.graph,
             req.message,
-            settings=state.settings,
-            thread_id=req.thread_id,
-            session_id=req.thread_id,  # Cognito session identity arrives at Step 11
-            user_id="local",
+            settings=settings,
+            # Threads are namespaced to the session: a guessed thread_id must not let one
+            # visitor read or extend another's conversation (§12).
+            thread_id=f"{session_id}:{req.thread_id}",
+            session_id=session_id,
+            user_id=session_id,
             correlation_id=correlation_id,
+            quota_remaining=remaining,
+            on_complete=_on_complete,
         )
         return StreamingResponse(
             events,
@@ -69,6 +208,9 @@ def create_app(settings: Settings | None = None, *, graph: Any = None, deps: Any
         )
 
     return app
+
+
+_CAP_MESSAGE = "Demo limit reached for today — it resets tomorrow (UTC). Thanks for trying APRA-QA!"
 
 
 def _health(state: Any) -> JSONResponse:

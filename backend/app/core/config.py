@@ -100,8 +100,25 @@ class Settings(BaseSettings):
 
     # --- Secrets (§2.8 — Secrets Manager, never Lambda env vars) ---
     # Set on Lambda; empty locally (.env carries the keys). When set, get_settings()
-    # overlays the secret's JSON fields (Pinecone / Langfuse keys) onto these settings.
+    # overlays the secret's JSON fields (Pinecone / Langfuse / demo creds) onto these.
     secrets_manager_secret_id: str = ""
+
+    # --- Auth (Cognito, §12) — one demo user, server-side exchange ---
+    cognito_user_pool_id: str = ""  # empty => auth disabled (local dev / unit tests)
+    cognito_client_id: str = ""
+    cognito_demo_username: str = "demo"
+    cognito_demo_password: str = ""  # from Secrets Manager; never the browser
+
+    # --- Quotas + global cap (§12, §13) ---
+    ddb_quota_table: str = ""  # empty => quota checks disabled (local dev)
+    ddb_audit_table: str = ""  # empty => audit writes disabled (local dev)
+    session_question_quota: int = 50
+    session_ttl_seconds: int = 86400  # 24h
+    audit_retention_days: int = 90  # §17: defined retention, enforced via TTL
+    global_daily_spend_cap_usd: float = 5.0
+    # Rough cost attribution for the cap counter (per 1K tokens, blended in/out, USD).
+    # Deliberately conservative-high so the cap fires early rather than late.
+    cost_per_1k_tokens_usd: float = 0.02
 
     @model_validator(mode="after")
     def _fill_empty_model_ids(self) -> "Settings":
