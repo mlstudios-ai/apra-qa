@@ -110,11 +110,11 @@ def test_run_eval_checkpoints_and_resumes(tmp_path: Path) -> None:
 def test_gate_passes_at_baseline_and_fails_below() -> None:
     from app.eval.report import GATE_DEFAULTS, gate_failures, gate_thresholds
 
-    baseline = {  # MODEL_CARD.md recorded baseline (Sonnet 4.6 reasoning)
+    baseline = {  # MODEL_CARD.md recorded baseline (corpus-grounded full 300)
         "refuse_refusal_rate": 1.0,
         "in_corpus_citation_rate": 1.0,
-        "in_corpus_correct_rate": 0.36,
-        "in_corpus_false_refusal_rate": 0.18,
+        "in_corpus_correct_rate": 0.624,
+        "in_corpus_false_refusal_rate": 0.236,
     }
     assert gate_failures(baseline, gate_thresholds()) == []
 
