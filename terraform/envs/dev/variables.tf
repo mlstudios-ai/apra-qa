@@ -71,7 +71,7 @@ variable "hosted_zone_name" {
 variable "app_subdomain" {
   description = "Subdomain for the app under hosted_zone_name (apraqa => apraqa.example.com). Ignored when hosted_zone_name is empty."
   type        = string
-  default     = "apraqa"
+  default     = "dev.apraqa"
 }
 
 variable "pinecone_index_name" {
