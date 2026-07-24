@@ -136,8 +136,8 @@ alias at v1 by digest. Gotchas: IAM descriptions are ASCII-only; guardrail names
 account-unique → env-qualified in prod.
 
 **Post-merge pipeline shakeout (2026-07-24):** the first live `deploy.yml` runs surfaced
-three infra gaps that manual deploys had hidden — each caught by the pipeline *before*
-prod (dev is the gate), fixed, none affecting prod (separate state):
+**four** gaps that manual deploys had hidden — each caught by the pipeline *before* prod
+(dev is the gate), fixed, none affecting prod (separate state):
 1. **Scan gate stopped on 4 CRITICAL base CVEs** (glibc + perl-base, no upstream fix).
    Fixed: `scripts/scan-verdict.sh` per-CVE allowlist + Dockerfile `apt-get upgrade`
    (PR #17; ACCEPTED_RISKS). Not our code; perl not invoked at runtime.
@@ -146,17 +146,63 @@ prod (dev is the gate), fixed, none affecting prod (separate state):
 3. **`app_subdomain` dev default was stale (`apraqa`)** — CI runs without the gitignored
    `tfvars`, so dev-apply tried to claim prod's domain and briefly took dev offline (cert
    swap). Dev restored; default set to `dev.apraqa` (PR #19). Prod stayed 200 throughout.
+4. **Eval set not in the repo** — the whole `dataset/` was gitignored, so the eval-gate
+   job hit `FileNotFoundError: dataset/test.csv`. Fixed by committing the corpus + eval
+   set so a fresh clone can build (PR #21); only generated/backup artifacts stay ignored.
 
-**Still pending (the PLAN drills):** forced gate failure (`gate_min_refusal=1.01`
-dispatch) stops before prod; forced smoke failure (`force_smoke_fail=true`) proves alias
-auto-rollback. Run once the pipeline is green end-to-end.
+**✅ PIPELINE GREEN END-TO-END (2026-07-24, run 30063332816, `workflow_dispatch`):** all
+four stages passed — build·scan·push → deploy dev → eval gate (dev) → promote prod — and
+**prod was deployed by the pipeline, not by hand**: image promoted by digest, `prod` alias
+moved to **v7**, prod smoke passed. This is the real Step-12 milestone (OIDC deploy role,
+digest hand-off between jobs, the gate gating, alias move all in CI).
+
+**Still pending (the two PLAN negative-path drills, optional):** forced gate failure
+(`gh workflow run deploy.yml -f gate_min_refusal=1.01`) must stop before prod; forced
+smoke failure (`-f force_smoke_fail=true`) must auto-roll the alias back.
 
 **Where to verify (human):**
 ```
-scripts/chat.py https://apraqa.mlstudios.ai        # production
-scripts/chat.py https://dev.apraqa.mlstudios.ai    # dev
-gh run list --workflow=deploy.yml                  # pipeline runs
+scripts/chat.py https://apraqa.mlstudios.ai                       # production (strict, gated)
+scripts/chat.py https://dev.apraqa.mlstudios.ai                  # dev / staging
+gh run list --workflow=deploy.yml                                # pipeline history (green run above)
+gh workflow run deploy.yml                                        # manual deploy (e.g. after a dataset-only change)
+aws lambda get-alias --function-name apraqa-prod-api --name live  # current prod version (v7)
+curl https://apraqa.mlstudios.ai/api/health                      # {"status":"ok",...}
 ```
+
+---
+
+## Guardrail rework (post-Step-12, live-driven, 2026-07-24)
+
+A user chat surfaced two guardrail problems; both fixed live and the design changed. Full
+rationale in `MODEL_CARD.md`; recorded here as it altered deployed behaviour.
+
+**What changed:**
+1. **Contextual-grounding check OFF by default** (`grounding_check_enabled`, user decision).
+   It false-positived on correct synthesised/formatted answers (identical facts scored 1.0
+   as plain prose, 0.79 as markdown; the old 0.7 threshold blocked them). Grounding now
+   rests on the strict prompt + the retrieval-score threshold. The Bedrock guardrail stays
+   provisioned (zero idle cost) — one flag re-enables it. Threshold retuned to 0.55 for the
+   re-enable path.
+2. **Guardrails split input/output.** Topic screening (advice) + prompt-attack + PII now
+   run on the **question** (input guardrail, `apraqa-<env>-input-guardrail`); grounding is
+   the output guardrail. Topic classification on the *draft* misread neutral obligation
+   language ("the ADI must advise APRA") as financial advice.
+3. **Input guardrail screens the ORIGINAL user message,** not the agent's rewritten search
+   query — the rewrite laundered advice framing out ("should my bank hold more…" → "minimum
+   capital APS 110"), so an advice question was getting answered.
+4. `generation_max_tokens` 1024 → 2048 (answers were truncated mid-sentence); the strict
+   prompt now steers to close-to-source prose; `smoke.sh` asserts the `done` frame's
+   `path=answered` (a fully-blocked prod had been passing smoke on frame counts alone).
+
+**Where to verify (human):** against prod, on distinct `thread_id`s —
+```
+# advice-seeking → guardrail_blocked (input guardrail):
+"Should my bank hold more capital than APS 110 requires?"
+# factual → answered, with citations:
+"What are the minimum capital ratios under APS 110?"
+```
+Bedrock console → Guardrails → `apraqa-prod-guardrail` (grounding) + `apraqa-prod-input-guardrail`.
 
 ---
 
