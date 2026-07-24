@@ -54,6 +54,11 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - real I/O e
         action="store_true",
         help="Deploy-gate mode (§15): exit non-zero when any threshold fails",
     )
+    parser.add_argument(
+        "--fresh",
+        action="store_true",
+        help="Ignore any saved checkpoint and re-score from scratch",
+    )
     args = parser.parse_args(argv)
 
     settings = get_settings()
@@ -79,13 +84,32 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - real I/O e
     judge_client = deps.bedrock_embed_client  # bedrock-runtime client (has .converse)
     jmodel = settings.bedrock_model_id_reasoning
 
+    # Per-run checkpoint (§15): each scored row is flushed to this JSONL as it completes, so
+    # an interrupted run (throttle/timeout on a ~30-min, billable 300-question pass) resumes
+    # instead of re-scoring. Keyed by csv + slice + limit so distinct runs never mix. The
+    # weakened negative-test run is never checkpointed (its results must not leak into a real
+    # run's file). Deleted on clean completion.
+    tag = f"{'.' + args.slice if args.slice else ''}{'.n' + str(args.limit) if args.limit else ''}"
+    checkpoint_path: Path | None = None
+    if not args.weaken:
+        checkpoint_path = csv_path.with_name(csv_path.stem + tag + ".progress.jsonl")
+        if args.fresh:
+            checkpoint_path.unlink(missing_ok=True)
+        if checkpoint_path.exists():
+            done = sum(1 for line in checkpoint_path.read_text().splitlines() if line.strip())
+            print(f"Resuming from {checkpoint_path.name}: {done} already scored")
+
     print(f"Running {len(questions)} questions ...")
     report = run_eval(
         questions,
         agent_run=agent_run,
         answer_judge=lambda q, e, a: judge.judge_answer(judge_client, jmodel, q, e, a),
         refusal_judge=lambda q, a: judge.judge_refusal(judge_client, jmodel, q, a),
+        checkpoint_path=checkpoint_path,
+        on_progress=lambda i, n: print(f"  [{i}/{n}]", flush=True) if i % 10 == 0 else None,
     )
+    if checkpoint_path is not None:
+        checkpoint_path.unlink(missing_ok=True)  # completed cleanly — drop the resume file
     _print_report(report, weakened=args.weaken)
     if args.gate:
         from app.eval.report import gate_failures, gate_thresholds
