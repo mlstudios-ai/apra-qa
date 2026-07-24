@@ -251,7 +251,9 @@ def create_app(
             except AuthError:
                 return _error(401, "unauthenticated", "Invalid or expired token.")
 
-        rows = pinecone_store.fetch_doc_chunks(state.deps.index, settings.pinecone_namespace, doc_id)
+        rows = pinecone_store.fetch_doc_chunks(
+            state.deps.index, settings.pinecone_namespace, doc_id
+        )
         if not rows:
             return _error(404, "not_found", "That source document isn't in the corpus.")
 
