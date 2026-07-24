@@ -25,7 +25,7 @@ A running record of what each build step delivered and **where to look to confir
 | 10 | Deploy to dev (edge + compute) | ✅ applied + verified (PR open) | — |
 | 11 | Cognito + session + quotas + cap | ✅ applied + verified (PR open) | — |
 | 12 | Eval gate + promote to prod | ✅ applied + prod live (PR open) | — |
-| 13 | Alarms, dashboard, runbook, DR | ⬜ not started | — |
+| 13 | Alarms, dashboard, runbook, DR | ✅ applied + verified (PR open) | — |
 | 14 | Next.js frontend | ⬜ not started | — |
 
 Legend: ✅ merged · 🔨 in progress · ⬜ not started
@@ -77,6 +77,40 @@ aws dynamodb describe-table --table-name apraqa-tflock --region ap-southeast-2 \
 **Verified:** versioning Enabled · AES256 · public access fully blocked · state object
 present with a VersionId · **lock negative test** (a held lock blocked `terraform plan`)
 · bootstrap re-plan shows no drift.
+
+---
+
+## Step 13 — Alarms, dashboard, runbook, DR test ✅ APPLIED + VERIFIED (2026-07-24)
+
+**Built:** `core/metrics.py` emits one EMF record per completed request (path / estimated
+cost / latency; no PII) — CloudWatch auto-extracts the `APRAQA` namespace, no PutMetricData,
+no new IAM. `monitoring.tf` (dev+prod): SNS email topic; alarms for Lambda errors / p99
+latency / throttles, DynamoDB throttling (×3 tables), spend >80% of the daily cap, and a
+metric-math guardrail-block-rate spike; a dashboard (requests-by-path, Lambda health,
+p50/p99 latency, spend vs cap). `docs/RUNBOOK.md`: per-alarm meaning/diagnose/fix + the DR
+rebuild procedure.
+
+**Verified (live, dev):**
+- **EMF → metrics pipeline end to end:** real requests emitted EMF; CloudWatch extracted
+  `RequestCount` (=2), `EstimatedCostUSD`, `LatencyMs` dimensioned by Environment/Path ✅
+- **Alarm→SNS wiring:** synthetic `set-alarm-state ALARM` on lambda-errors fired the action
+  (email **pending subscription confirmation** — one-time manual click required, see below) ✅
+- **DR rebuild (bounded but real):** `terraform destroy -target` on the checkpointer
+  cascaded through its dependents (IAM policy → Lambda → alias → Function URL → OAC
+  permissions); a **single `terraform apply` rebuilt all 18 resources**, and the recovered
+  stack answered "minimum capital ratios under APS 110?" correctly (APS 110 cited) ✅
+- Full-stack teardown (CloudFront/ACM/Cognito) NOT run — a ~30-min ACM revalidation on the
+  live demo is disproportionate; the compute+state cascade above proves apply-from-clean,
+  and the re-ingest path was proven at Step 12 (91 docs / 2,430 vectors, `--force`).
+
+**⚠ Manual step for the operator:** confirm the SNS email subscription — AWS sent a
+confirmation link to the alarm address (`apraqa-<env>-alarms` topic); until clicked, alarm
+emails do not deliver. Then re-trip with
+`aws cloudwatch set-alarm-state --alarm-name apraqa-dev-lambda-errors --state-value ALARM
+--state-reason test` to confirm delivery, and reset to OK.
+
+**Where to verify (human):** CloudWatch → Dashboards → `apraqa-<env>`; Alarms →
+`apraqa-<env>-*`; SNS → `apraqa-<env>-alarms` subscription = Confirmed after the click.
 
 ---
 

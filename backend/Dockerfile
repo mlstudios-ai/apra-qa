@@ -16,6 +16,12 @@ COPY app ./app
 RUN uv sync --frozen --no-dev
 
 FROM python:3.12-slim
+# Patch base-image OS CVEs (glibc/perl et al.) from the Debian security repo — the slim
+# base ships known-vulnerable packages, and the deploy scan gate (CRITICAL=stop) blocks
+# on them otherwise. Kept minimal: upgrade only, no new packages, clean the apt cache.
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
 # Lambda Web Adapter — a Lambda extension that forwards the Function URL to the web server.
 COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:0.9.1 /lambda-adapter /opt/extensions/lambda-adapter
 ENV PORT=8080 \

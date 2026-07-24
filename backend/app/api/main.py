@@ -32,6 +32,7 @@ from app.core import quota as quota_mod
 from app.core.audit import make_audit_store
 from app.core.auth import AuthError, auth_enabled, verify_token
 from app.core.config import Settings, get_settings
+from app.core.metrics import emit_request_metrics
 from app.models.api import ChatRequest, SessionResponse
 
 
@@ -181,22 +182,27 @@ def create_app(
         started = time.monotonic()
 
         def _on_complete(final_state: dict[str, Any]) -> None:
-            # 4. Post-answer accounting: estimated spend onto today's counter (§13) and
-            # the §17 audit record. Both best-effort; never break the response.
+            # 4. Post-answer accounting: estimated spend onto today's counter (§13), the
+            # §17 audit record, and CloudWatch business metrics (§16). All best-effort;
+            # never break the response.
+            cost = quota_mod.estimate_cost_usd(req.message, final_state.get("answer", ""), settings)
+            latency_ms = int((time.monotonic() - started) * 1000)
             if store is not None:
-                store.record_spend(
-                    quota_mod.estimate_cost_usd(
-                        req.message, final_state.get("answer", ""), settings
-                    )
-                )
+                store.record_spend(cost)
             if state.audit_store is not None:
                 state.audit_store.record(
                     session_id=session_id,
                     correlation_id=correlation_id,
                     question=req.message,
                     final_state=final_state,
-                    latency_ms=int((time.monotonic() - started) * 1000),
+                    latency_ms=latency_ms,
                 )
+            emit_request_metrics(
+                environment=settings.langfuse_environment,
+                path=final_state.get("path", "unknown"),
+                estimated_cost_usd=cost,
+                latency_ms=latency_ms,
+            )
 
         events = chat_events(
             state.graph,

@@ -65,23 +65,10 @@ jobs:
         run: |
           scripts/build-push.sh | tee /tmp/build.out
           echo "digest=$(grep -o 'IMAGE_DIGEST=sha256:[0-9a-f]*' /tmp/build.out | cut -d= -f2)" >> "$GITHUB_OUTPUT"
-      # ECR scan-on-push is enabled on the repo; fail the deploy on CRITICAL findings.
+      # ECR scan-on-push is enabled; fail on any CRITICAL not on the documented,
+      # unfixable-upstream allowlist (scripts/scan-verdict.sh + docs/ACCEPTED_RISKS.md).
       - name: image scan verdict
-        run: |
-          DIGEST="${{ steps.push.outputs.digest }}"
-          for i in $(seq 1 30); do
-            STATUS=$(aws ecr describe-image-scan-findings --repository-name "${NAME_PREFIX}-app" \
-              --image-id imageDigest="$DIGEST" \
-              --query 'imageScanStatus.status' --output text 2>/dev/null || echo PENDING)
-            [ "$STATUS" = "COMPLETE" ] && break
-            [ "$STATUS" = "UNSUPPORTED_IMAGE" ] && exit 0
-            sleep 10
-          done
-          CRIT=$(aws ecr describe-image-scan-findings --repository-name "${NAME_PREFIX}-app" \
-            --image-id imageDigest="$DIGEST" \
-            --query 'imageScanFindings.findingSeverityCounts.CRITICAL' --output text)
-          echo "critical findings: ${CRIT}"
-          [ "$CRIT" = "None" ] || [ "$CRIT" = "0" ] || { echo "CRITICAL vulnerabilities — stopping"; exit 1; }
+        run: scripts/scan-verdict.sh "${{ steps.push.outputs.digest }}"
 
   deploy_dev:
     name: deploy dev

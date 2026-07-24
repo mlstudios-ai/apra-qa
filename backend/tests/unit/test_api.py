@@ -1,5 +1,6 @@
 """API contract: /api/health status logic and /api/chat SSE streaming (fakes, no real I/O)."""
 
+import pytest
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
@@ -104,3 +105,20 @@ def test_chat_rejects_empty_message(monkeypatch) -> None:
     client = _client(monkeypatch=monkeypatch)
     r = client.post("/api/chat", json={"message": ""})
     assert r.status_code == 422
+
+
+def test_emit_request_metrics_is_valid_emf(capsys: "pytest.CaptureFixture[str]") -> None:
+    import json
+
+    from app.core.metrics import NAMESPACE, emit_request_metrics
+
+    emit_request_metrics(
+        environment="dev", path="answered", estimated_cost_usd=0.0123, latency_ms=2500
+    )
+    line = capsys.readouterr().out.strip()
+    rec = json.loads(line)  # EMF must be a bare, parseable JSON line
+    assert rec["_aws"]["CloudWatchMetrics"][0]["Namespace"] == NAMESPACE
+    assert rec["Environment"] == "dev" and rec["Path"] == "answered"
+    assert rec["RequestCount"] == 1 and rec["EstimatedCostUSD"] == 0.0123
+    names = {m["Name"] for m in rec["_aws"]["CloudWatchMetrics"][0]["Metrics"]}
+    assert names == {"RequestCount", "EstimatedCostUSD", "LatencyMs"}
