@@ -4,8 +4,12 @@
 # (namespace APRAQA — core/metrics.py) power the business panels (refusal rate, guardrail
 # block rate, estimated spend). Each alarm's meaning / diagnosis / fix lives in RUNBOOK.md.
 
+# AWS-managed SNS key (free): alarm notifications carry only alarm names + states — no PII
+# or secrets — so a customer-managed key is cost/complexity without benefit here.
+#tfsec:ignore:aws-sns-topic-encryption-use-cmk
 resource "aws_sns_topic" "alarms" {
-  name = "${var.name_prefix}-${var.environment}-alarms"
+  name              = "${var.name_prefix}-${var.environment}-alarms"
+  kms_master_key_id = "alias/aws/sns"
 }
 
 resource "aws_sns_topic_subscription" "alarms_email" {
