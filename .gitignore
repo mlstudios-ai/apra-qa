@@ -53,3 +53,6 @@ nltk_data/
 
 # --- Claude Code local overrides (shared settings.json stays tracked) ---
 .claude/settings.local.json
+
+# --- Private notes (never committed; drop the suffix to make one public) ---
+*.private.md
