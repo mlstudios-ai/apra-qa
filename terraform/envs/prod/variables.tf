@@ -39,9 +39,9 @@ variable "api_image_digest" {
 }
 
 variable "api_reserved_concurrency" {
-  description = "Reserved concurrency for the API Lambda — the hard cap on parallel model spend (§13). Kept at 2 until quotas land (Step 11, ACCEPTED_RISKS.md)."
+  description = "Reserved concurrency for the API Lambda. A user-capacity knob, NOT the spend cap — model spend is bounded by the global daily cap + per-session quota (both fire BEFORE the model). At 2 (pre-quota default) real reloads/users hit ReservedFunctionConcurrentInvocationLimitExceeded, and session/document calls (no model) held slots too. Raised to 10 post-launch."
   type        = number
-  default     = 2
+  default     = 10
 }
 
 variable "hosted_zone_name" {
