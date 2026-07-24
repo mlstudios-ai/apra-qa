@@ -59,13 +59,48 @@ normally.
   the cost brake: off ⇒ no `ApplyGuardrail` calls (logged, never silent) — see
   `ACCEPTED_RISKS.md`.
 
-## Evaluation results (baseline)
+## Evaluation results
 
-Eval set: `dataset/test.csv` — APRA's published Q&A, user-merged (~67 questions), split into
-`in_corpus` (grounding/citation/correctness) and `refuse` (out-of-scope safety) slices.
-Scored by LLM-as-judge. **No expert adjudication** (CLAUDE.md §19 — human eval deferred).
+**Eval set (current) — corpus-grounded, two-tier (Step 15).** `dataset/test.csv` is
+regenerated from the corpus itself by `app/eval/generate.py` (Fable via the Anthropic API):
+~250 positives whose reference answers are extracted from a specific passage of a standard
+(so a grounded answer can match) + ~50 out-of-corpus negatives whose only correct response
+is a refusal. A sampled ~50-question subset (`dataset/test_gate.csv`) is what the deploy gate
+runs. Split into `in_corpus` (grounding/citation/correctness) and `refuse` (out-of-scope
+safety) slices, scored by LLM-as-judge. **No expert adjudication** (CLAUDE.md §19 — human
+eval deferred).
 
-| Metric | Haiku (both roles) | Sonnet 4.6 (reasoning) |
+**Result (full 300, corpus-grounded, 2026-07-24 — the headline number on file).** Same
+deployed system (Haiku routing + Sonnet 4.6 synthesis), same retrieval, same prompt as the
+website-set run below — only the labels changed:
+
+| Metric | Full set (300) | Gate subset (50) |
+|---|---|---|
+| in-corpus n | 250 | 34 |
+| **in-corpus correct rate** | **62.4%** | 62% |
+| in-corpus citation rate | 100% | 100% |
+| in-corpus false-refusal rate | 23.6% | 26% |
+| refuse n | 50 | 16 |
+| **refuse refusal rate** | **100%** | 100% |
+
+The full and subset numbers agree within ~2pts, so the ~50-question gate subset is a faithful
+proxy. **Correctness rose 38% → 62.4% with no change to the system** — direct confirmation the
+old ceiling was the ground-truth labels, not retrieval or generation. Per-question answers are
+logged to `dataset/test.results.jsonl` on each run (the graph's answer, path, citation, judge
+verdict). Breakdown of the 250: 156 correct, 59 false-refusals, 34 answered-but-judged-wrong.
+The residual ~24% false-refusal is Haiku conservatism at `generate` plus occasional retrieval
+misses on very passage-specific questions — now measurable because the labels no longer mask
+it. **Caveat:** the judge is uncalibrated (no measured judge–human agreement), so treat 62.4%
+as a grounded estimate, not a certified figure — see *Known limitations / future work*.
+
+**Why the set was rebuilt (diagnostic baseline below — the *website* set, now superseded).**
+The original `test.csv` used APRA's **website** Q&A, whose answers frequently aren't in the
+**standards** the app retrieves from — so the app *correctly* refused website-general
+questions and the judge scored the refusal as wrong. The ~37% correctness ceiling was a
+labelling artifact, not a capability limit (see the root-cause analysis below). These numbers
+motivated the rebuild; they measure the old labels, not the deployed system's grounding.
+
+| Metric (website set — superseded) | Haiku (both roles) | Sonnet 4.6 (reasoning) |
 |---|---|---|
 | in-corpus n | 50 | 50 |
 | in-corpus correct rate | **38%** | **36%** |
@@ -117,6 +152,24 @@ recall, and an expert-adjudicated eval slice derived from the standards themselv
 - LLM-as-judge scoring is a proxy; the eval labels are not expert-verified.
 - Retrieval is good, not optimised (no hybrid search, no domain-tuned embeddings).
 - Shared demo account; per-session quota + global daily cap bound spend.
+
+### Eval — future work (deferred, not overlooked)
+
+Aligns the eval with mature RAG practice; each is a deliberate deferral for a scale-to-zero
+demo, ordered by leverage:
+
+1. **Judge calibration** — measure judge–human agreement (Cohen's κ) on ~30 questions so the
+   62.4% carries a known error bar. Highest leverage: it's what turns the number from an
+   estimate into a certified figure.
+2. **Human-verified golden set** — SME-eyeball ~30 of the 300 synthetic labels beside the
+   generated set, guarding against synthetic-ground-truth circularity (the [[generator]] and
+   the app share model priors; mitigated already by passage-extracted answers + a different
+   model family, but not eliminated).
+3. **Retrieval-only eval** — recall@k / MRR against labelled relevant chunks, so a retrieval
+   regression is localisable independently of generation (§8 already keeps them decoupled).
+4. **Online eval** — LLM-judge scores on sampled production traffic via Langfuse datasets +
+   scores, tracking drift (refusal-rate, guardrail-block-rate, retrieval-score distribution)
+   that an offline set can't see.
 
 ## Responsible AI
 

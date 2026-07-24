@@ -47,6 +47,7 @@ dev = [
     "pytest-cov>=5.0",
     "moto[dynamodb,s3]>=5.0",    # mock AWS in unit/integration tests (§14)
     "pip-audit>=2.7",
+    "anthropic>=0.119.0",
 ]
 
 [build-system]
