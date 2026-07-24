@@ -112,3 +112,9 @@ Each carries an inline `#tfsec:ignore:` at the resource with the same rationale.
   'none'`, and no user-supplied HTML is injected (answers render through react-markdown).
   *Trigger to revisit:* move to a nonce-based CSP if the app gains a server runtime, or
   pin script hashes if the build output stabilises.
+- **API Lambda reserved concurrency = 10** (raised from 2, 2026-07-24). At 2 (a pre-quota
+  spend guard) real concurrent reloads/users hit `ReservedFunctionConcurrentInvocationLimitExceeded`
+  ("Rate Exceeded") — and no-model calls (`/api/session`, `/api/document`) held slots too.
+  Spend is bounded by the global daily cap ($5) + per-session quota (50), both of which fire
+  *before* the model, so concurrency is a user-capacity knob, not the spend cap. *Trigger:*
+  raise further if legit concurrency grows; the daily cap remains the spend ceiling.
