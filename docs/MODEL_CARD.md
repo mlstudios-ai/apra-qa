@@ -93,6 +93,18 @@ misses on very passage-specific questions — now measurable because the labels 
 it. **Caveat:** the judge is uncalibrated (no measured judge–human agreement), so treat 62.4%
 as a grounded estimate, not a certified figure — see *Known limitations / future work*.
 
+**Representative answers** (from the per-run results log, one per outcome class):
+
+| Question | Graph answer | Outcome |
+|---|---|---|
+| Under APS 117, how frequently must an ADI calculate its IRRBB capital requirement? | "…on at least a quarterly basis to ensure it adequately reflects its risk profile (paragraph 31 of APS 117)." | ✅ correct, cited |
+| Which institutions are excluded from the application of APS 180? | "I don't have the information to answer this." | ⚠️ false refusal (the residual ~24%) |
+| What is the minimum leverage ratio for US bank holding companies under the Federal Reserve's enhanced rules? | "…that's outside my area of expertise. I specialise in Australian APRA prudential standards…" | ✅ correct refusal (out-of-corpus) |
+
+The full per-question log (`dataset/test.results.jsonl` — graph answer, path, citation, judge
+verdict for all 300) is written on every run for inspection but git-ignored as a regenerable
+run artifact; this table and the metrics above are the committed record.
+
 **Why the set was rebuilt (diagnostic baseline below — the *website* set, now superseded).**
 The original `test.csv` used APRA's **website** Q&A, whose answers frequently aren't in the
 **standards** the app retrieves from — so the app *correctly* refused website-general

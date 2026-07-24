@@ -59,3 +59,4 @@ nltk_data/
 
 # Eval run checkpoints (resume-on-failure; §15)
 *.progress.jsonl
+*.results.jsonl
