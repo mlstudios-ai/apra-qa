@@ -11,9 +11,9 @@ needs (an eval gate, guardrails, refusal as a first-class path), full observabil
 everything in Terraform behind OIDC-only CI. Turning *"the idea works"* into *"you can
 deploy it and trust it"* is most of the real work, and it's what this repo is.
 
-> **Status:** backend + infrastructure are live in production (Sydney), deployed by the
-> pipeline. The web UI is the final build step; until then the app is driven via the API
-> (`scripts/chat.py`, below). The strategy comparison lives in the notebook.
+> **Status:** live in production (Sydney), deployed by the pipeline. The web UI (Next.js +
+> Tailwind, streaming chat with a source-document reference panel) is built and running on
+> dev; it reaches production on the next merge. The strategy comparison lives in the notebook.
 
 ---
 

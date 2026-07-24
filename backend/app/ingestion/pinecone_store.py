@@ -67,6 +67,30 @@ def delete_doc(index: Any, namespace: str, doc_id: str) -> None:  # noqa: ANN401
         index.delete(ids=ids, namespace=namespace)
 
 
+def fetch_doc_chunks(index: Any, namespace: str, doc_id: str) -> list[dict[str, Any]]:  # noqa: ANN401
+    """Return all chunks for a document, ordered by chunk_index, with metadata.
+
+    Powers the source-document panel (§8): render the full ingested standard in order and
+    highlight the chunks an answer cited. Reads the existing index — no re-extraction.
+    """
+    ids: list[str] = []
+    for page in index.list(prefix=f"{doc_id}#", namespace=namespace):
+        ids.extend(str(getattr(item, "id", item)) for item in page)
+    if not ids:
+        return []
+
+    rows: list[dict[str, Any]] = []
+    # Pinecone fetch caps at ~1000 ids per call.
+    for start in range(0, len(ids), 1000):
+        result = index.fetch(ids=ids[start : start + 1000], namespace=namespace)
+        vectors = result.vectors if hasattr(result, "vectors") else result["vectors"]
+        for vec in vectors.values():
+            md = vec["metadata"] if isinstance(vec, dict) else vec.metadata
+            rows.append(dict(md))
+    rows.sort(key=lambda m: int(m.get("chunk_index", 0)))
+    return rows
+
+
 def build_vector(
     chunk_id: str,
     values: list[float],

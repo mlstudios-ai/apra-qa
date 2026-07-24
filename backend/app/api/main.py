@@ -14,6 +14,7 @@ Terraform configures all of them in deployed environments.
 
 from __future__ import annotations
 
+import re
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -33,7 +34,8 @@ from app.core.audit import make_audit_store
 from app.core.auth import AuthError, auth_enabled, verify_token
 from app.core.config import Settings, get_settings
 from app.core.metrics import emit_request_metrics
-from app.models.api import ChatRequest, SessionResponse
+from app.ingestion import pinecone_store
+from app.models.api import ChatRequest, DocumentOut, DocumentPassage, SessionResponse
 
 
 @asynccontextmanager
@@ -221,6 +223,61 @@ def create_app(
             events,
             media_type="text/event-stream",
             headers={"X-Correlation-Id": correlation_id, "Cache-Control": "no-cache"},
+        )
+
+    @app.get("/api/document/{doc_id}")
+    def document(
+        doc_id: str,
+        request: Request,
+        cited: str = "",
+        authorization: Annotated[str | None, Header()] = None,
+        x_auth_token: Annotated[str | None, Header()] = None,
+    ) -> Any:
+        """The full source standard for a citation (§8) — cited chunks marked for the panel.
+        Read-only over the existing index; auth-gated (no quota — it invokes no model)."""
+        state = request.app.state
+        settings: Settings = state.settings
+
+        if auth_enabled(settings):
+            token = x_auth_token or (
+                authorization.removeprefix("Bearer ")
+                if authorization and authorization.startswith("Bearer ")
+                else None
+            )
+            if not token:
+                return _error(401, "unauthenticated", "Missing auth token.")
+            try:
+                verify_token(token, settings)
+            except AuthError:
+                return _error(401, "unauthenticated", "Invalid or expired token.")
+
+        rows = pinecone_store.fetch_doc_chunks(
+            state.deps.index, settings.pinecone_namespace, doc_id
+        )
+        if not rows:
+            return _error(404, "not_found", "That source document isn't in the corpus.")
+
+        cited_set = {int(x) for x in cited.split(",") if x.strip().lstrip("-").isdigit()}
+        passages = [
+            DocumentPassage(
+                text=str(r.get("text", "")),
+                cited=int(r.get("chunk_index", 0)) in cited_set,
+            )
+            for r in rows
+        ]
+        first = rows[0]
+        # doc_id is the Federal Register of Legislation instrument id (filename stem).
+        register = (
+            f"https://www.legislation.gov.au/{doc_id}/latest/text"
+            if re.match(r"^F\d{4}[A-Z]\d+$", doc_id)
+            else None
+        )
+        return DocumentOut(
+            doc_id=doc_id,
+            standard_id=first.get("standard_id"),
+            title=first.get("title"),
+            register_url=register,
+            passages=passages,
         )
 
     return app
