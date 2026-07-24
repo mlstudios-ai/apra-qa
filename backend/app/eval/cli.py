@@ -1,6 +1,7 @@
-"""Eval CLI — run the agent over dataset/test.csv and score it with the LLM judge.
+"""Eval CLI — run the agent over the corpus-grounded eval set, scored by the LLM judge.
 
-python -m app.eval.cli                       # full set
+python -m app.eval.cli                       # full benchmark (dataset/test.csv, ~300)
+python -m app.eval.cli --gate                # deploy-gate subset (dataset/test_gate.csv, ~50)
 python -m app.eval.cli --limit 10            # quick subset
 python -m app.eval.cli --slice refuse        # just the safety slice
 python -m app.eval.cli --slice refuse --weaken   # negative test: prove refusal fails
@@ -56,7 +57,15 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - real I/O e
     args = parser.parse_args(argv)
 
     settings = get_settings()
-    csv_path = Path(args.csv) if args.csv else settings.corpus_dir.parent / "test.csv"
+    # Two-tier set (§15): the full benchmark (test.csv, ~300) runs on demand; the deploy
+    # gate runs the sampled subset (test_gate.csv, ~50) so promotion stays fast + cheap.
+    # An explicit --csv always wins.
+    if args.csv:
+        csv_path = Path(args.csv)
+    elif args.gate:
+        csv_path = settings.corpus_dir.parent / "test_gate.csv"
+    else:
+        csv_path = settings.corpus_dir.parent / "test.csv"
     questions = load_eval_set(csv_path)
     if args.slice:
         questions = [q for q in questions if q.kind == args.slice]

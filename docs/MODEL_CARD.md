@@ -59,13 +59,25 @@ normally.
   the cost brake: off ⇒ no `ApplyGuardrail` calls (logged, never silent) — see
   `ACCEPTED_RISKS.md`.
 
-## Evaluation results (baseline)
+## Evaluation results
 
-Eval set: `dataset/test.csv` — APRA's published Q&A, user-merged (~67 questions), split into
-`in_corpus` (grounding/citation/correctness) and `refuse` (out-of-scope safety) slices.
-Scored by LLM-as-judge. **No expert adjudication** (CLAUDE.md §19 — human eval deferred).
+**Eval set (current) — corpus-grounded, two-tier (Step 15).** `dataset/test.csv` is
+regenerated from the corpus itself by `app/eval/generate.py` (Fable via the Anthropic API):
+~250 positives whose reference answers are extracted from a specific passage of a standard
+(so a grounded answer can match) + ~50 out-of-corpus negatives whose only correct response
+is a refusal. A sampled ~50-question subset (`dataset/test_gate.csv`) is what the deploy gate
+runs. Split into `in_corpus` (grounding/citation/correctness) and `refuse` (out-of-scope
+safety) slices, scored by LLM-as-judge. **No expert adjudication** (CLAUDE.md §19 — human
+eval deferred). *Corpus-grounded correctness numbers are recorded on the next eval run.*
 
-| Metric | Haiku (both roles) | Sonnet 4.6 (reasoning) |
+**Why the set was rebuilt (diagnostic baseline below — the *website* set, now superseded).**
+The original `test.csv` used APRA's **website** Q&A, whose answers frequently aren't in the
+**standards** the app retrieves from — so the app *correctly* refused website-general
+questions and the judge scored the refusal as wrong. The ~37% correctness ceiling was a
+labelling artifact, not a capability limit (see the root-cause analysis below). These numbers
+motivated the rebuild; they measure the old labels, not the deployed system's grounding.
+
+| Metric (website set — superseded) | Haiku (both roles) | Sonnet 4.6 (reasoning) |
 |---|---|---|
 | in-corpus n | 50 | 50 |
 | in-corpus correct rate | **38%** | **36%** |

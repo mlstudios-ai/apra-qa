@@ -1,5 +1,7 @@
 # APRA-QA
 
+### ▶ Live: **[apraqa.mlstudios.ai](https://apraqa.mlstudios.ai)** — auto-login, one demo session, 50 questions / 24h
+
 A retrieval-augmented chat assistant for Australian prudential (APRA) standards. It
 answers **strictly from the retrieved standards** — citing the source standard and clause,
 or explicitly declining when the corpus doesn't cover the question. Deployed serverless on
@@ -11,9 +13,9 @@ needs (an eval gate, guardrails, refusal as a first-class path), full observabil
 everything in Terraform behind OIDC-only CI. Turning *"the idea works"* into *"you can
 deploy it and trust it"* is most of the real work, and it's what this repo is.
 
-> **Status:** live in production (Sydney), deployed by the pipeline. The web UI (Next.js +
-> Tailwind, streaming chat with a source-document reference panel) is built and running on
-> dev; it reaches production on the next merge. The strategy comparison lives in the notebook.
+> **Status:** live in production (Sydney), deployed end-to-end by the pipeline — API, edge,
+> auth, quotas, observability, and the web UI (Next.js + Tailwind, streaming chat with a
+> source-document reference panel). The strategy comparison lives in the notebook.
 
 ---
 
@@ -100,7 +102,12 @@ deploy — three controls do it:
   with grounding resting on the prompt + retrieval gate — a documented, one-flag decision.
 - **An eval gate** — an LLM-as-judge suite (accuracy, citation, and a refusal-safety
   slice) runs in the deploy pipeline and **blocks promotion to prod below threshold**.
-  Grounding quality is a measured, versioned property, checked on every release.
+  Grounding quality is a measured, versioned property, checked on every release. The
+  question set is **derived from the corpus itself** — reference answers extracted from the
+  standards the app retrieves from, so a correct grounded answer can actually match — plus
+  out-of-corpus negatives whose only correct response is a refusal. It's two-tiered: a
+  ~300-question benchmark run on demand, and a sampled ~50-question subset the gate runs on
+  every merge, keeping promotion fast without thinning the safety slice.
 
 ---
 
@@ -108,7 +115,7 @@ deploy — three controls do it:
 
 ```
 CloudFront (one distribution, OAC)
-   ├─ /*      → S3 — Next.js static export   [final build step]
+   ├─ /*      → S3 — Next.js static export
    └─ /api/*  → Lambda Function URL [streaming] — FastAPI + LangGraph
                   ├─ Cognito     JWT auth (server-side session exchange)
                   ├─ DynamoDB    checkpointer · quota · audit log
@@ -119,9 +126,8 @@ CloudFront (one distribution, OAC)
 Langfuse tracing · CloudWatch alarms + dashboard · Terraform IaC · OIDC deploys
 ```
 
-Serverless end to end. Scale-to-zero, no idle compute, hard spend caps. The API, edge,
-auth, quotas, and observability are deployed to production; the static frontend is the
-last step.
+Serverless end to end. Scale-to-zero, no idle compute, hard spend caps. Everything —
+API, edge, auth, quotas, observability, and the static frontend — is deployed to production.
 
 Everything runs in **ap-southeast-2 (Sydney)** — Bedrock inference and embeddings in-region
 for low latency and in-country data residency (an `au.` inference profile). A grounded,
@@ -168,7 +174,9 @@ scripts/ingest.sh ingest            # extract → chunk → embed → Pinecone (
 cd backend && uv sync --extra dev
 scripts/serve.sh                    # FastAPI on :8080, streaming
 scripts/chat.py                     # interactive client — one conversation per run
-scripts/eval.sh --slice refuse      # eval harness (LLM-as-judge)
+scripts/eval.sh                     # full benchmark (~300, LLM-as-judge)
+scripts/eval.sh --gate              # the fast subset the deploy gate runs (~50)
+scripts/eval.sh --slice refuse      # safety slice only
 ```
 
 `scripts/chat.py` also drives the **deployed** service (auto-login, streaming, live quota):

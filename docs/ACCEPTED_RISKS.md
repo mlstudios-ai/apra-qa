@@ -118,3 +118,12 @@ Each carries an inline `#tfsec:ignore:` at the resource with the same rationale.
   Spend is bounded by the global daily cap ($5) + per-session quota (50), both of which fire
   *before* the model, so concurrency is a user-capacity knob, not the spend cap. *Trigger:*
   raise further if legit concurrency grows; the daily cap remains the spend ceiling.
+- **Deploy gate runs a ~50-question subset, not the full ~300 benchmark** (2026-07-24,
+  Step 15). The corpus-grounded set is two-tier: the full `dataset/test.csv` (~300) is the
+  thorough quality measure, run on demand; the deploy gate runs a sampled, refusal-weighted
+  subset (`dataset/test_gate.csv`) so promotion stays fast and cheap (the full set is a
+  LangGraph + judge pass per question — ~$10 of Bedrock and several minutes on every merge,
+  for no extra regression signal a representative subset doesn't give). The subset is
+  regenerated with the set and preserves the safety slice (~⅓ negatives). *Trigger to
+  revisit:* run the full benchmark in the gate (or nightly) if a regression slips the
+  subset, or before a materially higher-stakes release.

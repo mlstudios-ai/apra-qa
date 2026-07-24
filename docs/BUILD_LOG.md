@@ -26,7 +26,8 @@ A running record of what each build step delivered and **where to look to confir
 | 11 | Cognito + session + quotas + cap | ✅ merged | [#15](https://github.com/mlstudios-ai/apra-qa/pull/15) |
 | 12 | Eval gate + promote to prod | ✅ merged, prod live | [#16](https://github.com/mlstudios-ai/apra-qa/pull/16) |
 | 13 | Alarms, dashboard, runbook, DR | ✅ merged | [#17](https://github.com/mlstudios-ai/apra-qa/pull/17) |
-| 14 | Next.js frontend | 🔨 built + dev-verified (PR open) | — |
+| 14 | Next.js frontend | ✅ merged, prod live | — |
+| 15 | Corpus-grounded eval set (rebuild) | 🔨 generated + docs (PR open) | — |
 
 Legend: ✅ merged · 🔨 in progress · ⬜ not started
 
@@ -80,10 +81,38 @@ present with a VersionId · **lock negative test** (a held lock blocked `terrafo
 
 ---
 
-## Step 14 — Next.js frontend 🔨 BUILT + VERIFIED ON DEV (2026-07-24)
+## Step 15 — Corpus-grounded eval set (rebuild) 🔨 GENERATED + DOCS (2026-07-24)
 
-**Live on dev: https://dev.apraqa.mlstudios.ai** (the real UI — no longer a placeholder).
-Branch `step-14-frontend`, PR open. Prod on merge (deploy.yml web_prod job).
+**Diagnosis.** The Step-6 correctness ceiling (~37%) was confirmed a *labelling* artifact:
+`test.csv` used APRA's **website** Q&A, whose answers often aren't in the **standards** the
+app retrieves from — the app correctly refused website-general questions and the judge scored
+that as wrong. The lever is the labels, not the model/retrieval (swapping either would push
+the system toward hallucinating to match un-grounded references — the opposite of the point).
+
+**Built:** `app/eval/generate.py` regenerates the set from the corpus itself with **Fable**
+(`claude-fable-5`, Anthropic API — not on Bedrock; dev-only `anthropic` extra, key in `.env`,
+never shipped). ~250 positives (≈3 distinct passages/standard, reference answer extracted
+from that passage + standard id) + ~50 out-of-corpus negatives (reference = the refusal
+string). **Two-tier:** full benchmark `dataset/test.csv` (~300, on-demand) + sampled
+`dataset/test_gate.csv` (~50, ~⅓ negatives) that the deploy gate runs (`cli --gate` selects
+it automatically). Generation is concurrent (~300 calls, a few minutes).
+
+**Where to verify (human):** `dataset/test.csv` (300 unique rows, 250 pos / 50 neg) — spot
+positives cite their standard id and are answerable from it; negatives are other
+jurisdictions/domains. `docs/ARCHITECTURE.md` (Step-15 decision), `MODEL_CARD.md`,
+`ACCEPTED_RISKS.md` (gate-subset).
+
+**Pending:** run `scripts/eval.sh` against the new set for the true corpus-grounded
+correctness number (billable Bedrock — user decision), then re-check the gate thresholds
+(`gate_thresholds()` in `report.py`, tuned on the old set) and record results in
+`MODEL_CARD.md`. Then merge.
+
+---
+
+## Step 14 — Next.js frontend ✅ MERGED + PROD LIVE (2026-07-24)
+
+**Live in production: https://apraqa.mlstudios.ai** (the real UI). Also on dev:
+https://dev.apraqa.mlstudios.ai. Deployed to prod by deploy.yml (web_prod job).
 
 **Built:** `frontend/` — Next.js 14 + Tailwind, static export → S3/CloudFront, same-origin
 `/api/*` (no baked URL). Calm-authority design ported from the mockup:
@@ -107,8 +136,11 @@ smoke passed. Frontend build 136 kB first load; 92 backend tests + 2 frontend te
 citation to read the source standard. Local dev: `cd frontend && npm run dev`
 (proxy `/api` to a running `scripts/serve.sh`, or point at dev).
 
-**Pending:** merge → deploy.yml runs web_prod → https://apraqa.mlstudios.ai gets the UI.
-Then Step-14 done; optional tier-3 (search mode) remains the recorded post-launch item.
+**Verified live (prod):** https://apraqa.mlstudios.ai serves the Next app; auto-login,
+streaming answers with citations, source-document panel. Composer refocuses after send and
+accepts type-ahead while an answer streams; reserved concurrency raised 2→10 after real
+reloads hit the throttle (see ACCEPTED_RISKS). Tier-3 (search mode) is **dropped** — it only
+made sense as a product surface, and this is a production-readiness reference build.
 
 ---
 
