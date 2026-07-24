@@ -93,3 +93,14 @@ Each carries an inline `#tfsec:ignore:` at the resource with the same rationale.
   stays provisioned at zero idle cost — re-enable is one flag (grounding_check_enabled).
   *Trigger to revisit:* evidence of ungrounded answers in the audit trail, or a move to
   higher-stakes use.
+- **Four CRITICAL base-image CVEs allowlisted in the deploy scan gate** (reviewed
+  2026-07-24): `CVE-2026-5450` (glibc), `CVE-2026-57433` / `CVE-2026-13221` /
+  `CVE-2026-12087` (perl-base). All are **Essential Debian packages** in
+  `python:3.12-slim` with **no upstream fix released** (an `apt-get upgrade` in the build
+  pulls none). glibc can't be removed; perl-base is Essential to dpkg and is **never
+  invoked by the Python/LWA runtime**. The gate (`scripts/scan-verdict.sh`) still STOPS
+  the deploy on any other or new CRITICAL — this is a scoped, per-CVE suppression, not a
+  lowered bar. *Trigger to revisit:* a fixed package version ships (remove the entry and
+  the gate re-enforces automatically), or a reachability path to these in our runtime is
+  found. The Dockerfile runs `apt-get upgrade` so anything that becomes patchable clears
+  without a code change.
