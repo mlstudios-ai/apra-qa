@@ -104,3 +104,11 @@ Each carries an inline `#tfsec:ignore:` at the resource with the same rationale.
   the gate re-enforces automatically), or a reachability path to these in our runtime is
   found. The Dockerfile runs `apt-get upgrade` so anything that becomes patchable clears
   without a code change.
+- **CSP allows `script-src 'self' 'unsafe-inline'`** (2026-07-24, Step 14). A Next.js
+  static export injects inline hydration scripts (the RSC payload) whose content changes
+  every build, so per-hash allow-listing isn't practical and the app can't run under a
+  no-inline-script CSP. Scoped mitigations kept: `default-src 'self'`, `connect-src 'self'`
+  (API is same-origin only), `object-src 'none'`, `base-uri 'self'`, `frame-ancestors
+  'none'`, and no user-supplied HTML is injected (answers render through react-markdown).
+  *Trigger to revisit:* move to a nonce-based CSP if the app gains a server runtime, or
+  pin script hashes if the build output stabilises.

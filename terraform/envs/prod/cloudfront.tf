@@ -165,7 +165,7 @@ resource "aws_cloudfront_response_headers_policy" "security" {
     content_security_policy {
       # Same-origin app; SSE via connect-src 'self'. Revisit at Step 14 if the Next.js
       # export needs inline styles beyond this.
-      content_security_policy = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self'"
+      content_security_policy = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
       override                = true
     }
   }
