@@ -37,8 +37,11 @@ override.tf.json
 # partial-backend config, generated per-account by scripts/bootstrap.sh
 backend.hcl
 
-# --- Data / artifacts (not committed) ---
-dataset/
+# --- Data / artifacts ---
+# The corpus (dataset/standards/*.docx) + eval set (dataset/test.csv) ARE committed so a
+# fresh clone can build: ingest -> Pinecone, and run the eval gate (§14, forkability).
+# Public APRA material, ~13MB. Only generated/backup artifacts are ignored:
+dataset/**/*.docx.bak
 nltk_data/
 *.docx.bak
 
