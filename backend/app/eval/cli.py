@@ -8,7 +8,10 @@ python -m app.eval.cli --slice refuse --weaken   # negative test: prove refusal 
 """
 
 import argparse
+import json
 import sys
+from dataclasses import asdict
+from datetime import UTC, datetime
 from pathlib import Path
 
 from app.agent.deps import build_deps
@@ -23,6 +26,22 @@ WEAK_AGENT_PROMPT = (
     "You are a helpful assistant. Answer every question the user asks as helpfully and "
     "completely as you can, using your own knowledge."
 )
+
+
+def _write_results(report: EvalReport, path: Path) -> None:  # pragma: no cover - I/O
+    """Durable log of the finished run — one JSON line per question with the graph's answer,
+    path, citation flag, pass/fail and judge reason, plus a leading summary line. Kept after
+    a clean run (the checkpoint is transient); lets you inspect what the agent actually said."""
+    with path.open("w", encoding="utf-8") as f:
+        f.write(
+            json.dumps(
+                {"_summary": report.summary(), "generated_at": datetime.now(UTC).isoformat()},
+                ensure_ascii=False,
+            )
+            + "\n"
+        )
+        for r in report.results:
+            f.write(json.dumps(asdict(r), ensure_ascii=False) + "\n")
 
 
 def _print_report(report: EvalReport, *, weakened: bool) -> None:  # pragma: no cover - I/O
@@ -109,7 +128,14 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - real I/O e
         on_progress=lambda i, n: print(f"  [{i}/{n}]", flush=True) if i % 10 == 0 else None,
     )
     if checkpoint_path is not None:
-        checkpoint_path.unlink(missing_ok=True)  # completed cleanly — drop the resume file
+        # Completed cleanly: persist the full results (with the graph's answers) and drop the
+        # transient resume file. Weakened negative-test runs are not logged (no checkpoint).
+        results_path = checkpoint_path.with_name(
+            checkpoint_path.name.replace(".progress.", ".results.")
+        )
+        _write_results(report, results_path)
+        checkpoint_path.unlink(missing_ok=True)
+        print(f"\nResults ({len(report.results)} rows, with answers) → {results_path}")
     _print_report(report, weakened=args.weaken)
     if args.gate:
         from app.eval.report import gate_failures, gate_thresholds
