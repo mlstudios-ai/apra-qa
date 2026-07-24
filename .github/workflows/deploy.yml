@@ -12,6 +12,7 @@ on:
     branches: [main]
     paths:
       - "backend/**"
+      - "frontend/**"
       - "terraform/**"
       - "scripts/**"
       - ".github/workflows/deploy.yml"
@@ -139,3 +140,47 @@ jobs:
         env:
           SMOKE_FORCE_FAIL: ${{ inputs.force_smoke_fail && '1' || '0' }}
         run: scripts/deploy-env.sh prod "${{ needs.build.outputs.digest }}"
+
+  web_dev:
+    name: deploy web (dev)
+    needs: [deploy_dev]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.14.5"
+          terraform_wrapper: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: build + publish static export → S3, invalidate CloudFront
+        run: scripts/deploy-web.sh dev
+
+  web_prod:
+    name: deploy web (prod)
+    needs: [deploy_prod]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.14.5"
+          terraform_wrapper: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: build + publish static export → S3, invalidate CloudFront
+        run: scripts/deploy-web.sh prod

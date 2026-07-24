@@ -63,7 +63,13 @@ def _done_payload(
     final_state: dict[str, Any], correlation_id: str, quota_remaining: int | None
 ) -> dict[str, Any]:
     citations = [
-        CitationOut(label=c.label(), standard_id=c.standard_id, title=c.title)
+        CitationOut(
+            label=c.label(),
+            standard_id=c.standard_id,
+            title=c.title,
+            doc_id=c.doc_id,
+            chunk_indexes=c.chunk_indexes,
+        )
         for c in (final_state.get("citations") or [])
     ]
     return ChatDone(

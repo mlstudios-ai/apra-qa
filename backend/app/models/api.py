@@ -12,6 +12,24 @@ class CitationOut(BaseModel):
     label: str
     standard_id: str | None = None
     title: str | None = None
+    doc_id: str | None = None  # Federal Register id (filename stem) — opens the source doc
+    chunk_indexes: list[int] = []  # which chunks were cited (highlighted in the source panel)
+
+
+class DocumentPassage(BaseModel):
+    text: str
+    cited: bool = False
+    clause: str | None = None
+
+
+class DocumentOut(BaseModel):
+    """GET /api/document/{doc_id} — the full source standard, cited chunks marked (§8, §17)."""
+
+    doc_id: str
+    standard_id: str | None = None
+    title: str | None = None
+    register_url: str | None = None  # Federal Register of Legislation (source of record)
+    passages: list[DocumentPassage] = []
 
 
 class ChatDone(BaseModel):
