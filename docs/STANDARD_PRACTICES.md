@@ -114,6 +114,16 @@ not an autocomplete.
 - **Environments are separate state/directories,** never one shared resource with a name
   suffix. Nothing is tested only in prod.
 - **Commit the provider lock file;** gitignore the provider cache and state.
+- **CI runs IaC without local `tfvars` (they're gitignored), so variable *defaults* are
+  load-bearing.** Anything the pipeline needs must be a workflow-set `TF_VAR_*` or a
+  correct per-environment default — never a value only your laptop's tfvars supplies. A
+  stale default silently makes CI compute the wrong thing (e.g. one env claiming another's
+  domain).
+- **A CI deploy role's containment is its OIDC trust, not a hand-minimal policy.** Scope
+  it to one repo + the `main` ref; broad managed permissions (e.g. PowerUserAccess) are
+  acceptable *if* every mutation is name-prefix-scoped and it can only be assumed from
+  that ref. Note PowerUserAccess grants **zero `iam:*`** — IAM reads for `terraform`
+  refresh must be added explicitly.
 
 ## 6. Cost control
 
@@ -138,6 +148,10 @@ A step is **not done** on "it compiles" or "the plan applied cleanly."
 - **Idempotency:** a second `apply` shows no drift; an unchanged re-run is a no-op.
 - **Verification is scripted, not manual** (`scripts/`), so it runs identically locally and
   in CI. Record the evidence (command + output / screenshot / trace link).
+- **Run the automated pipeline end-to-end before declaring it done — locally-passing is
+  not CI-passing.** Deploying by hand hides the gaps that only appear when CI runs
+  unattended (missing IAM permission, gitignored config, a scan gate that was never
+  exercised). Trigger the real workflow and watch it go green through to prod.
 
 ## 8. Documentation artifacts
 

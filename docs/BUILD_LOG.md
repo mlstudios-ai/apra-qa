@@ -14,18 +14,18 @@ A running record of what each build step delivered and **where to look to confir
 |---|---|---|---|
 | 0 | Repo hygiene | ✅ merged | [#1](https://github.com/mlstudios-ai/apra-qa/pull/1) |
 | 1 | Terraform remote-state backend | ✅ merged | [#2](https://github.com/mlstudios-ai/apra-qa/pull/2) |
-| 2 | Budget + ECR + provisioning role | ✅ applied (PR open) | [#3](https://github.com/mlstudios-ai/apra-qa/pull/3) |
-| 3 | CI pipeline + OIDC | ✅ applied (PR open) | [#4](https://github.com/mlstudios-ai/apra-qa/pull/4) |
-| 4 | Ingestion pipeline (local) | ✅ ingested (PR open) | — |
-| 5 | LangGraph agent (local) | ✅ verified (PR open) | — |
-| 6 | Eval harness + baseline | ✅ verified (PR open) | [#9](https://github.com/mlstudios-ai/apra-qa/pull/9) |
+| 2 | Budget + ECR + provisioning role | ✅ merged | [#3](https://github.com/mlstudios-ai/apra-qa/pull/3) |
+| 3 | CI pipeline + OIDC | ✅ merged | [#4](https://github.com/mlstudios-ai/apra-qa/pull/4) |
+| 4 | Ingestion pipeline (local) | ✅ merged | — |
+| 5 | LangGraph agent (local) | ✅ merged | — |
+| 6 | Eval harness + baseline | ✅ merged | [#9](https://github.com/mlstudios-ai/apra-qa/pull/9) |
 | 7 | Bedrock Guardrail | ✅ wired + verified | — |
 | 8 | Langfuse tracing | ✅ wired + verified (local) | — |
 | 9 | FastAPI + Dockerfile (LWA) | ✅ streaming verified (local) | — |
-| 10 | Deploy to dev (edge + compute) | ✅ applied + verified (PR open) | — |
-| 11 | Cognito + session + quotas + cap | ✅ applied + verified (PR open) | — |
-| 12 | Eval gate + promote to prod | ✅ applied + prod live (PR open) | — |
-| 13 | Alarms, dashboard, runbook, DR | ✅ applied + verified (PR open) | — |
+| 10 | Deploy to dev (edge + compute) | ✅ merged, prod live | [#14](https://github.com/mlstudios-ai/apra-qa/pull/14) |
+| 11 | Cognito + session + quotas + cap | ✅ merged | [#15](https://github.com/mlstudios-ai/apra-qa/pull/15) |
+| 12 | Eval gate + promote to prod | ✅ merged, prod live | [#16](https://github.com/mlstudios-ai/apra-qa/pull/16) |
+| 13 | Alarms, dashboard, runbook, DR | ✅ merged | [#17](https://github.com/mlstudios-ai/apra-qa/pull/17) |
 | 14 | Next.js frontend | ⬜ not started | — |
 
 Legend: ✅ merged · 🔨 in progress · ⬜ not started
@@ -135,9 +135,21 @@ live** (health ok/ok, session quota=50, 132-frame authed stream, 403+401 negativ
 alias at v1 by digest. Gotchas: IAM descriptions are ASCII-only; guardrail names are
 account-unique → env-qualified in prod.
 
-**Pending (post-merge, the PLAN drills):** normal-flow deploy.yml run on this PR's
-merge; forced gate failure (`gate_min_refusal=1.01` dispatch) stops before prod; forced
-smoke failure (`force_smoke_fail=true`) proves alias auto-rollback.
+**Post-merge pipeline shakeout (2026-07-24):** the first live `deploy.yml` runs surfaced
+three infra gaps that manual deploys had hidden — each caught by the pipeline *before*
+prod (dev is the gate), fixed, none affecting prod (separate state):
+1. **Scan gate stopped on 4 CRITICAL base CVEs** (glibc + perl-base, no upstream fix).
+   Fixed: `scripts/scan-verdict.sh` per-CVE allowlist + Dockerfile `apt-get upgrade`
+   (PR #17; ACCEPTED_RISKS). Not our code; perl not invoked at runtime.
+2. **Deploy role lacked IAM read** for `terraform` refresh (PowerUserAccess grants no
+   `iam:*`). Fixed: read-only IAM statement (PR #18).
+3. **`app_subdomain` dev default was stale (`apraqa`)** — CI runs without the gitignored
+   `tfvars`, so dev-apply tried to claim prod's domain and briefly took dev offline (cert
+   swap). Dev restored; default set to `dev.apraqa` (PR #19). Prod stayed 200 throughout.
+
+**Still pending (the PLAN drills):** forced gate failure (`gate_min_refusal=1.01`
+dispatch) stops before prod; forced smoke failure (`force_smoke_fail=true`) proves alias
+auto-rollback. Run once the pipeline is green end-to-end.
 
 **Where to verify (human):**
 ```
