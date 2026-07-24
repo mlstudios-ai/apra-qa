@@ -1,35 +1,39 @@
 # APRA-QA
 
-A retrieval-augmented chat assistant for Australian prudential standards, with a
-side-by-side view of how different grounding strategies change the answer.
+A retrieval-augmented chat assistant for Australian prudential (APRA) standards. It
+answers **strictly from the retrieved standards** — citing the source standard and clause,
+or explicitly declining when the corpus doesn't cover the question. Deployed serverless on
+AWS behind an eval-gated CI/CD pipeline.
 
-**[Live demo →](#)**
+The interesting part is the distance covered: taking a grounding technique from a notebook
+to a **deployed, auditable, cost-capped system** — with the verification a regulated domain
+needs (an eval gate, guardrails, refusal as a first-class path), full observability, and
+everything in Terraform behind OIDC-only CI. Turning *"the idea works"* into *"you can
+deploy it and trust it"* is most of the real work, and it's what this repo is.
+
+> **Status:** backend + infrastructure are live in production (Sydney), deployed by the
+> pipeline. The web UI is the final build step; until then the app is driven via the API
+> (`scripts/chat.py`, below). The strategy comparison lives in the notebook.
 
 ---
 
 ## What it does
 
 Ask a question about Australian prudential regulation. The assistant retrieves the
-relevant standards and answers from them, with citations to the source standard and
-clause.
+relevant standards and answers from them, citing the source standard and clause. Ask
+something plausible but outside the corpus — *"what is the anti-competitive law in
+America?"* — and it declines rather than answering from the model's own knowledge.
 
-Toggle **Compare strategies** and the same question is answered four ways at once, so
-you can see what grounding actually does:
+That refusal is the product. Retrieval alone doesn't ground a model: it retains everything
+from pre-training and will answer confidently from it, in the same authoritative tone,
+unless the system is built to stop it. Grounding is a control you **engineer and verify**,
+not a property you get for free by adding a vector store — and in a regulated domain,
+confidently answering outside the evidence base is the failure that matters. The rest of
+this README is how.[^compare]
 
-| | Retrieval | Model knowledge |
-|---|---|---|
-| **Strict** | ✅ | ❌ restricted |
-| **Passive** | ✅ | ✅ |
-| **Prompt only** | ❌ | ✅ |
-| **Raw query** | ❌ | ✅ |
-
-Ask something the corpus covers and all four look reasonable. Ask something
-plausible but outside it — *"what is the anti-competitive law in America?"* — and
-only strict mode says it doesn't know. The rest answer confidently from the model's
-own knowledge, in the same authoritative tone, with nothing to signal the difference.
-
-That gap is the reason grounding is a prompt-level control and not something you get
-for free by adding a vector store.
+[^compare]: A notebook (`notebooks/apra_qa.ipynb`) answers the same question under four
+grounding strategies — strict, passive, prompt-only, and raw — where only strict declines
+on an out-of-corpus question. The deployed service runs strict.
 
 ---
 
@@ -69,59 +73,81 @@ Three instructions do the work:
 2. **Source restriction** — answer *from the retrieved context*, not general knowledge
 3. **Explicit refusal** — "if you don't have the answer, say so"
 
-Removing instruction 2 is the entire difference between the strict and passive
-configurations. Same model, same retriever, same context, same `k`.
-
-The comparison view exists to make that visible. On an in-corpus question all four
-configurations look fine. On a plausible question outside the corpus, only strict
-refuses — the others answer confidently from parametric knowledge with nothing to
-mark the difference.
+Removing instruction 2 is the entire difference between a grounded answer and a confident
+ungrounded one — same model, same retriever, same context, same `k`. On an in-corpus
+question the difference is invisible; on a plausible out-of-corpus question, one refuses
+and the other fabricates in the same authoritative register. The control is cheap; the
+failure is silent. That asymmetry is why it has to be verified, not trusted — which is the
+next section.
 
 The practical conclusion: grounding is a **prompt-level control**, it is cheap, and
 it is not guaranteed by anything in the architecture. Systems that depend on it need
 verification, not trust.
+
+### Verification — scoring and guardrails
+
+Chunking, retrieval, and prompting produce the answer; they don't prove it stayed in its
+context. In a regulated domain that proof has to be measured, independently and on every
+deploy — three controls do it:
+
+- **Retrieval-score gate** — if the top match scores below a threshold, the corpus is
+  treated as silent and the turn refuses *before* generation. Out-of-corpus questions
+  score visibly lower than in-corpus ones; refusal is the cheap, early exit.
+- **Independent guardrails** — an **input** guardrail screens the question (PII masking,
+  prompt-injection, personalised-advice); an **output** grounding check (Bedrock
+  contextual grounding) can verify the drafted answer against the passages independently
+  of the model. It over-blocked heavy paraphrase, so it is provisioned but off by default,
+  with grounding resting on the prompt + retrieval gate — a documented, one-flag decision.
+- **An eval gate** — an LLM-as-judge suite (accuracy, citation, and a refusal-safety
+  slice) runs in the deploy pipeline and **blocks promotion to prod below threshold**.
+  Grounding quality is a measured, versioned property, checked on every release.
 
 ---
 
 ## Architecture
 
 ```
-Next.js SPA (static export → S3, served via CloudFront)
-   └─ Cognito — JWT auth
-        └─ Lambda Function URL [streaming] — FastAPI + LangGraph
-             ├─ DynamoDB   state · quota · audit log
-             ├─ Pinecone   vector store
-             ├─ S3         source documents
-             ├─ Bedrock    embeddings · inference · guardrails  (ap-southeast-2)
-             └─ Langfuse   tracing
+CloudFront (one distribution, OAC)
+   ├─ /*      → S3 — Next.js static export   [final build step]
+   └─ /api/*  → Lambda Function URL [streaming] — FastAPI + LangGraph
+                  ├─ Cognito     JWT auth (server-side session exchange)
+                  ├─ DynamoDB    checkpointer · quota · audit log
+                  ├─ Pinecone    vector store
+                  ├─ Bedrock     embeddings · inference · guardrails  (ap-southeast-2)
+                  └─ Langfuse    tracing
 
-Langfuse tracing · CloudWatch metrics · Terraform IaC
+Langfuse tracing · CloudWatch alarms + dashboard · Terraform IaC · OIDC deploys
 ```
 
-Serverless end to end. Scale-to-zero, no idle compute, hard spend caps.
+Serverless end to end. Scale-to-zero, no idle compute, hard spend caps. The API, edge,
+auth, quotas, and observability are deployed to production; the static frontend is the
+last step.
 
 Everything runs in **ap-southeast-2 (Sydney)** — Bedrock inference and embeddings in-region
 for low latency and in-country data residency (an `au.` inference profile). A grounded,
 cited answer streams its first token in **~3s warm**, and because a RAG turn is inherently
-multi-step, the stream emits progress (*Understanding… → Found N passages… → Drafting…*) so
+multi-step, the stream emits progress (*Thinking… → Found N passages… → Drafting…*) so
 the first feedback is immediate rather than a blank wait.
 
 **Agent**
 
-LangGraph handles orchestration. Strict mode is a linear retrieve → reorder →
-generate → guardrail → cite path, where `reorder` reassembles chunks sharing a
-`doc_id` into `chunk_index` order before generation. Comparison mode fans out after
-retrieval so all four strategies share one retrieval pass and run concurrently,
-streaming into the UI as they complete.
+LangGraph orchestrates a linear strict path: retrieve → reorder → generate → guardrail →
+cite, where `reorder` reassembles chunks sharing a `doc_id` into `chunk_index` order
+before generation. An **input guardrail** screens the question (PII, prompt-injection,
+personalised-advice) before retrieval; grounding itself is enforced by the strict prompt
+plus a retrieval-score threshold — the independent Bedrock contextual-grounding check is
+provisioned but off by default (it over-blocked correct paraphrase; see `MODEL_CARD.md`).
+The four-strategy comparison is the notebook, not a live mode.
 
 **Operations**
 
 - Every request traced in Langfuse — per-node token cost and latency
 - Every query, retrieved chunk set and response written to an audit log
-- LLM-as-judge evaluation runs in CI; deploys are blocked below threshold
-- Per-session question quota and a global daily spend cap
-- Least-privilege IAM per function, secrets in Secrets Manager
-- All infrastructure in Terraform
+- LLM-as-judge eval gate in the deploy pipeline; prod promotion is blocked below threshold
+- Per-session question quota and a global daily spend cap (both fire before the model)
+- CloudWatch alarms + dashboard, SNS notifications, a tested DR rebuild
+- Least-privilege IAM per function, secrets in Secrets Manager, OIDC-only CI (no stored keys)
+- All infrastructure in Terraform, promoted by image digest with alias rollback
 
 ---
 
@@ -132,24 +158,29 @@ Terraform · Langfuse · Next.js · TypeScript
 
 ## Running it
 
-The backend runs locally against real Bedrock + Pinecone (copy `.env.example` → `.env` and
-fill in). The Sydney region + streaming above are what you'll see.
+A fresh clone can build the whole thing — the corpus (`dataset/`) and eval set are
+committed. Copy `.env.example` → `.env` and fill in (Bedrock via AWS creds, Pinecone,
+Langfuse), then:
 
 ```
+scripts/ingest.sh ingest            # extract → chunk → embed → Pinecone (once)
+
 cd backend && uv sync --extra dev
-
-scripts/serve.sh          # FastAPI on :8080, streaming
-# then, in another shell — note a unique thread_id per conversation:
-curl -N -X POST localhost:8080/api/chat -H 'content-type: application/json' \
-  -d '{"message":"What are the capital adequacy requirements for ADIs?","thread_id":"t1"}'
-curl localhost:8080/api/health
-
-scripts/agent.sh "What does APS 110 require?"   # one-shot CLI (traced to Langfuse)
-scripts/eval.sh --slice refuse                  # eval harness (LLM-as-judge)
+scripts/serve.sh                    # FastAPI on :8080, streaming
+scripts/chat.py                     # interactive client — one conversation per run
+scripts/eval.sh --slice refuse      # eval harness (LLM-as-judge)
 ```
 
-The Docker image (`backend/Dockerfile`, Lambda Web Adapter) is the same image that deploys
-to Lambda — build it to confirm local/deployed parity.
+`scripts/chat.py` also drives the **deployed** service (auto-login, streaming, live quota):
+
+```
+scripts/chat.py https://apraqa.mlstudios.ai
+```
+
+The Docker image (`backend/Dockerfile`, Lambda Web Adapter) is the same image that runs on
+Lambda — local and deployed are byte-identical. Deploys go through CI, never a laptop:
+`gh workflow run deploy.yml` builds → deploys dev → runs the eval gate → promotes prod
+(image by digest, alias rollback on a failed smoke).
 
 ---
 
