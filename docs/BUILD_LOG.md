@@ -26,7 +26,7 @@ A running record of what each build step delivered and **where to look to confir
 | 11 | Cognito + session + quotas + cap | ✅ merged | [#15](https://github.com/mlstudios-ai/apra-qa/pull/15) |
 | 12 | Eval gate + promote to prod | ✅ merged, prod live | [#16](https://github.com/mlstudios-ai/apra-qa/pull/16) |
 | 13 | Alarms, dashboard, runbook, DR | ✅ merged | [#17](https://github.com/mlstudios-ai/apra-qa/pull/17) |
-| 14 | Next.js frontend | ⬜ not started | — |
+| 14 | Next.js frontend | 🔨 built + dev-verified (PR open) | — |
 
 Legend: ✅ merged · 🔨 in progress · ⬜ not started
 
@@ -77,6 +77,38 @@ aws dynamodb describe-table --table-name apraqa-tflock --region ap-southeast-2 \
 **Verified:** versioning Enabled · AES256 · public access fully blocked · state object
 present with a VersionId · **lock negative test** (a held lock blocked `terraform plan`)
 · bootstrap re-plan shows no drift.
+
+---
+
+## Step 14 — Next.js frontend 🔨 BUILT + VERIFIED ON DEV (2026-07-24)
+
+**Live on dev: https://dev.apraqa.mlstudios.ai** (the real UI — no longer a placeholder).
+Branch `step-14-frontend`, PR open. Prod on merge (deploy.yml web_prod job).
+
+**Built:** `frontend/` — Next.js 14 + Tailwind, static export → S3/CloudFront, same-origin
+`/api/*` (no baked URL). Calm-authority design ported from the mockup:
+- Streaming chat: auto-login, SSE tokens, status pills, markdown answers, per-session
+  quota counter, calm refusal, empty-state examples, auto-grow composer, light/dark, mobile.
+- API client handles the OAC realities (X-Auth-Token, x-amz-content-sha256 via Web Crypto).
+- **Source-document panel** (the differentiator): click a citation → docked slide-in with
+  the FULL standard, cited chunks highlighted, auto-scroll, drag-resize, close→recenter;
+  mobile sheet. "View on APRA" → Federal Register (doc_id is the instrument id).
+- Backend additions: CitationOut gains doc_id + chunk_indexes; `GET /api/document/{doc_id}`
+  serves the full standard from the index (fetch_doc_chunks), cited chunks marked.
+- Deploy: `scripts/deploy-web.sh` (build→S3 sync→CF invalidation); deploy.yml web_dev/
+  web_prod jobs; ci.yml frontend lint/type/test/build job.
+
+**Verified live (dev):** root serves the Next app; chat answers + cites APS 110
+(doc_id F2022L01599); `GET /api/document/F2022L01599?cited=0,7,10,11,13,30` → 31 passages,
+6 highlighted, register_url = legislation.gov.au/F2022L01599/latest/text. Backend v20,
+smoke passed. Frontend build 136 kB first load; 92 backend tests + 2 frontend tests green.
+
+**Where to verify (human):** open https://dev.apraqa.mlstudios.ai — ask a question, click a
+citation to read the source standard. Local dev: `cd frontend && npm run dev`
+(proxy `/api` to a running `scripts/serve.sh`, or point at dev).
+
+**Pending:** merge → deploy.yml runs web_prod → https://apraqa.mlstudios.ai gets the UI.
+Then Step-14 done; optional tier-3 (search mode) remains the recorded post-launch item.
 
 ---
 
