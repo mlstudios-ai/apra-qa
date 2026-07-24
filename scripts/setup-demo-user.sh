@@ -10,9 +10,10 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 AWS_REGION="${AWS_REGION:-ap-southeast-2}"
+TF_ENV="${TF_ENV:-dev}"  # TF_ENV=prod for the production stack
 
-POOL_ID="$("$SCRIPT_DIR/tf.sh" dev output -raw cognito_user_pool_id)"
-SECRET_ID="$("$SCRIPT_DIR/tf.sh" dev output -raw app_secret_id)"
+POOL_ID="$("$SCRIPT_DIR/tf.sh" "$TF_ENV" output -raw cognito_user_pool_id)"
+SECRET_ID="$("$SCRIPT_DIR/tf.sh" "$TF_ENV" output -raw app_secret_id)"
 
 # Provisioning action — assume the deployer role (the human identity deliberately lacks
 # Cognito admin powers; see scripts/iam/). Same pattern as the Terraform provider.

@@ -84,6 +84,7 @@ jobs:
           # by inline `#tfsec:ignore:<rule>` comments carrying a rationale.
           /tmp/tfsec terraform/bootstrap --no-color
           /tmp/tfsec terraform/envs/dev --no-color
+          /tmp/tfsec terraform/envs/prod --no-color
 
       # OIDC — no stored AWS keys. Read-only CI role (plan, never apply).
       - name: Configure AWS credentials (OIDC)
@@ -101,6 +102,7 @@ jobs:
           TF_VAR_alarm_email: ${{ secrets.ALARM_EMAIL || 'ci-noreply@example.com' }}
         run: |
           scripts/tf.sh dev validate
+          scripts/tf.sh prod validate
           scripts/tf.sh dev plan -lock=false -no-color -out=tfplan
           # Redacted summary: resource addresses + counts only (no attribute values / account id).
           terraform -chdir=terraform/envs/dev show -no-color tfplan \

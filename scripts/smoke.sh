@@ -48,7 +48,13 @@ STREAM="$(curl -sN --no-buffer --max-time 90 -X POST "${APP_URL}/api/chat" \
 TOKENS="$(printf '%s' "$STREAM" | grep -c '^event: token' || true)"
 printf '%s' "$STREAM" | grep -q '^event: done' || { echo "FAIL: no done frame"; exit 1; }
 [ "$TOKENS" -gt 0 ] || { echo "FAIL: no token frames"; exit 1; }
-echo "    ${TOKENS} token frames + done frame"
+# The done frame is the authoritative outcome — an in-corpus smoke question MUST come
+# back answered. (Gap found live: a guardrail false-positive blocked every prod answer
+# and smoke still passed on frame counts alone.)
+DONE_PATH="$(printf '%s' "$STREAM" | awk '/^event: done/{f=1;next} f&&/^data:/{print substr($0,7);exit}' \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin).get("path",""))')"
+[ "$DONE_PATH" = "answered" ] || { echo "FAIL: done path='${DONE_PATH}', expected 'answered'"; exit 1; }
+echo "    ${TOKENS} token frames + done frame (path=answered)"
 
 echo "==> [4/4] negatives: direct Function URL 403; unauthed chat 401"
 CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "${FUNCTION_URL}api/health")"
@@ -59,5 +65,12 @@ if [ -n "$TOKEN" ]; then  # auth enabled (deployed) — a request without a toke
   [ "$CODE" = "401" ] || { echo "FAIL: unauthed chat returned ${CODE}, expected 401"; exit 1; }
 fi
 echo "    403 + 401 as required"
+
+# Drill hook (PLAN Step 12): SMOKE_FORCE_FAIL=1 fails AFTER all real checks pass, to
+# prove the deploy pipeline's auto-rollback without shipping a broken build.
+if [ "${SMOKE_FORCE_FAIL:-0}" = "1" ]; then
+  echo "==> SMOKE_FORCE_FAIL=1 — forced failure (rollback drill)"
+  exit 1
+fi
 
 echo "==> smoke PASSED"

@@ -69,7 +69,10 @@ class Settings(BaseSettings):
     bedrock_model_id_fast: str = _FAST_MODEL  # routing / tool decision / query-condense (cheap)
     bedrock_model_id_reasoning: str = _REASONING_MODEL  # strict grounded synthesis (Sonnet 4.6)
     generation_temperature: float = 0.0  # deterministic answers
-    generation_max_tokens: int = 1024
+    # 2048 (was 1024): live answers hit the cap mid-sentence, and a truncated draft also
+    # depresses the guardrail's grounding score. Cost: up to ~2x output tokens on long
+    # answers (§13 flag) — bounded by the per-session quota and the global daily cap.
+    generation_max_tokens: int = 2048
     # Below this top retrieval score, treat the corpus as silent and refuse. In-corpus
     # queries score ~0.6-0.76; out-of-corpus ~0.2-0.38 (observed at Step 4).
     retrieval_score_threshold: float = 0.45
@@ -80,10 +83,20 @@ class Settings(BaseSettings):
     # Cost brake: off => the no-op stub, ZERO ApplyGuardrail calls. Never silently off — a
     # disabled guardrail logs a warning and drops grounding to prompt + retrieval threshold
     # only (see docs/ACCEPTED_RISKS.md). Default on.
-    guardrail_enabled: bool = True
+    guardrail_enabled: bool = True  # master switch for ALL guardrails
+    # Output-side contextual-grounding check. OFF by default (user decision 2026-07-24):
+    # it false-positived on correct synthesised/formatted answers, and grounding is still
+    # enforced by the strict prompt + retrieval-score threshold. Resource stays
+    # provisioned (zero idle cost) so this is a one-flag re-enable. See ACCEPTED_RISKS.
+    grounding_check_enabled: bool = False
     bedrock_guardrail_id: str = ""  # `scripts/tf.sh dev output guardrail_id`
     bedrock_guardrail_version: str = "1"  # published version; never DRAFT in prod
     bedrock_guardrail_region: str = ""  # where TF created it; defaults to aws_region
+    # Input-side guardrail (question screening: denied topics / prompt attack / PII).
+    # Split from the grounding guardrail 2026-07-24 — topics on the DRAFT false-positived
+    # on obligation language. Empty => input screening skipped (local dev fallback).
+    bedrock_input_guardrail_id: str = ""
+    bedrock_input_guardrail_version: str = "1"
 
     # --- Langfuse tracing (§7) — one trace per request, one span per node ---
     langfuse_enabled: bool = True  # off => no tracing; the agent still runs

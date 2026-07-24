@@ -19,6 +19,8 @@ logger = logging.getLogger(__name__)
 
 # (draft, context passages, query) -> verdict. Independent of the model (CLAUDE.md §10).
 GuardrailFn = Callable[[str, str, str], GuardrailVerdict]
+# (query) -> verdict. Input-side screening: denied topics / prompt attack / PII (§10).
+InputGuardrailFn = Callable[[str], GuardrailVerdict]
 
 
 @dataclass
@@ -29,6 +31,8 @@ class AgentDeps:
     index: Any
     bedrock_embed_client: Any
     guardrail: GuardrailFn
+    # Input-side screening (None = skipped; deployed envs wire the input guardrail).
+    input_guardrail: InputGuardrailFn | None = None
     # Optional system-prompt override (None = load the versioned agent_system.md).
     agent_system_prompt: str | None = None
 
@@ -44,12 +48,16 @@ def stub_guardrail(draft: str, context: str, query: str) -> GuardrailVerdict:  #
 
 
 def _make_guardrail(settings: Settings) -> GuardrailFn:  # pragma: no cover - real I/O wiring
-    """Real guardrail when enabled + configured; otherwise the no-op stub (never silent)."""
-    if not settings.guardrail_enabled:
+    """The output-side contextual-grounding check when enabled + configured; otherwise the
+    no-op stub (never silent). Input-side screening (PII/topics/attack) is separate."""
+    if not settings.guardrail_enabled or not settings.grounding_check_enabled:
         logger.warning(
-            "Bedrock guardrail DISABLED (guardrail_enabled=false) — grounding falls back to "
-            "the strict prompt + retrieval threshold only, not the independent check. "
-            "Deliberate cost lever; see docs/ACCEPTED_RISKS.md."
+            "Contextual-grounding check OFF (grounding_check_enabled=%s, guardrail_enabled=%s) "
+            "— grounding rests on the strict prompt + retrieval-score threshold, not the "
+            "independent check. Deliberate; see docs/ACCEPTED_RISKS.md. Input-side screening "
+            "(PII / prompt-attack / denied topics) is unaffected.",
+            settings.grounding_check_enabled,
+            settings.guardrail_enabled,
         )
         return stub_guardrail
     if not settings.bedrock_guardrail_id:
@@ -65,6 +73,29 @@ def _make_guardrail(settings: Settings) -> GuardrailFn:  # pragma: no cover - re
 
     def _run(draft: str, context: str, query: str) -> GuardrailVerdict:
         return apply_guardrail(client, gid, ver, draft=draft, passages=context, query=query)
+
+    return _run
+
+
+def _make_input_guardrail(settings: Settings) -> InputGuardrailFn | None:  # pragma: no cover
+    """Question screening when enabled + configured; None (skipped) otherwise."""
+    from app.core.guardrail import apply_input_guardrail
+
+    if not settings.guardrail_enabled or not settings.bedrock_input_guardrail_id:
+        if settings.guardrail_enabled:
+            logger.warning(
+                "BEDROCK_INPUT_GUARDRAIL_ID unset — question-side screening (denied "
+                "topics / prompt attack / PII) is OFF. Set it from "
+                "`scripts/tf.sh dev output input_guardrail_id`."
+            )
+        return None
+
+    client = boto3.client("bedrock-runtime", region_name=settings.bedrock_guardrail_region)
+    gid = settings.bedrock_input_guardrail_id
+    ver = settings.bedrock_input_guardrail_version
+
+    def _run(query: str) -> GuardrailVerdict:
+        return apply_input_guardrail(client, gid, ver, query=query)
 
     return _run
 
@@ -90,4 +121,5 @@ def build_deps(settings: Settings) -> AgentDeps:  # pragma: no cover - real I/O 
         index=pc.Index(settings.pinecone_index_name),
         bedrock_embed_client=embed_mod.make_bedrock_client(settings.bedrock_region),
         guardrail=_make_guardrail(settings),
+        input_guardrail=_make_input_guardrail(settings),
     )

@@ -1,0 +1,154 @@
+name: deploy
+
+# §15: build → deploy dev → EVAL GATE (stop if below threshold) → deploy prod → smoke,
+# with auto-rollback of the Lambda alias on a failed smoke. Never from a laptop.
+#
+# Drills (workflow_dispatch):
+#   gate_min_refusal: "1.01"  → forces the eval gate to fail (deploy stops before prod)
+#   force_smoke_fail: true    → forces the prod smoke to fail (proves auto-rollback)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "terraform/**"
+      - "scripts/**"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+    inputs:
+      gate_min_refusal:
+        description: "Override GATE_MIN_REFUSE_REFUSAL_RATE (1.01 = forced-failure drill)"
+        required: false
+        default: ""
+      force_smoke_fail:
+        description: "Force the prod smoke test to fail (rollback drill)"
+        type: boolean
+        default: false
+
+# One deploy at a time; a new push queues rather than interleaving applies.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write # OIDC to AWS — no stored keys (§15)
+
+env:
+  AWS_REGION: ap-southeast-2
+  NAME_PREFIX: apraqa
+  TF_IN_AUTOMATION: "true"
+  # Domain is a repo variable so forks without one deploy on *.cloudfront.net.
+  TF_VAR_hosted_zone_name: ${{ vars.HOSTED_ZONE_NAME || '' }}
+  TF_VAR_alarm_email: ${{ secrets.ALARM_EMAIL || 'ci-noreply@example.com' }}
+
+jobs:
+  build:
+    name: build · scan · push (by digest)
+    runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      # The image is linux/arm64 (Lambda arch); x86 runners build it via QEMU.
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@v3
+      - name: build + push
+        id: push
+        run: |
+          scripts/build-push.sh | tee /tmp/build.out
+          echo "digest=$(grep -o 'IMAGE_DIGEST=sha256:[0-9a-f]*' /tmp/build.out | cut -d= -f2)" >> "$GITHUB_OUTPUT"
+      # ECR scan-on-push is enabled on the repo; fail the deploy on CRITICAL findings.
+      - name: image scan verdict
+        run: |
+          DIGEST="${{ steps.push.outputs.digest }}"
+          for i in $(seq 1 30); do
+            STATUS=$(aws ecr describe-image-scan-findings --repository-name "${NAME_PREFIX}-app" \
+              --image-id imageDigest="$DIGEST" \
+              --query 'imageScanStatus.status' --output text 2>/dev/null || echo PENDING)
+            [ "$STATUS" = "COMPLETE" ] && break
+            [ "$STATUS" = "UNSUPPORTED_IMAGE" ] && exit 0
+            sleep 10
+          done
+          CRIT=$(aws ecr describe-image-scan-findings --repository-name "${NAME_PREFIX}-app" \
+            --image-id imageDigest="$DIGEST" \
+            --query 'imageScanFindings.findingSeverityCounts.CRITICAL' --output text)
+          echo "critical findings: ${CRIT}"
+          [ "$CRIT" = "None" ] || [ "$CRIT" = "0" ] || { echo "CRITICAL vulnerabilities — stopping"; exit 1; }
+
+  deploy_dev:
+    name: deploy dev
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.14.5"
+          terraform_wrapper: false
+      - name: apply + alias + smoke (auto-rollback)
+        run: scripts/deploy-env.sh dev "${{ needs.build.outputs.digest }}"
+
+  eval_gate:
+    name: eval gate (dev)
+    needs: [build, deploy_dev]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.14.5"
+          terraform_wrapper: false
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: run eval against dev config
+        env:
+          # Same models/index/guardrail the dev deployment serves. APP_ENV=local keeps
+          # settings on env vars (no Secrets Manager indirection inside the gate job).
+          APP_ENV: local
+          PINECONE_API_KEY: ${{ secrets.PINECONE_API_KEY }}
+          LANGFUSE_ENABLED: "false"
+          GATE_MIN_REFUSE_REFUSAL_RATE: ${{ inputs.gate_min_refusal || '' }}
+        run: |
+          [ -z "$GATE_MIN_REFUSE_REFUSAL_RATE" ] && unset GATE_MIN_REFUSE_REFUSAL_RATE
+          export BEDROCK_GUARDRAIL_ID="$(scripts/tf.sh dev output -raw guardrail_id)"
+          export BEDROCK_GUARDRAIL_VERSION="$(scripts/tf.sh dev output -raw guardrail_version)"
+          export BEDROCK_INPUT_GUARDRAIL_ID="$(scripts/tf.sh dev output -raw input_guardrail_id)"
+          export BEDROCK_INPUT_GUARDRAIL_VERSION="$(scripts/tf.sh dev output -raw input_guardrail_version)"
+          scripts/eval.sh --gate
+
+  deploy_prod:
+    name: promote to prod
+    needs: [build, eval_gate]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.14.5"
+          terraform_wrapper: false
+      - name: apply + alias + smoke (auto-rollback)
+        env:
+          SMOKE_FORCE_FAIL: ${{ inputs.force_smoke_fail && '1' || '0' }}
+        run: scripts/deploy-env.sh prod "${{ needs.build.outputs.digest }}"
