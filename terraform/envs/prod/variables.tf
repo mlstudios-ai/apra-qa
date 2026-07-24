@@ -16,6 +16,11 @@ variable "environment" {
   default     = "prod"
 }
 
+variable "alarm_email" {
+  description = "Email for CloudWatch alarm notifications (§16). Required, no default."
+  type        = string
+}
+
 variable "deployer_role_arn" {
   description = "ARN of the Terraform provisioning role to assume (created by scripts/bootstrap-deployer-role.sh). Empty = use ambient credentials (fork opt-out)."
   type        = string
