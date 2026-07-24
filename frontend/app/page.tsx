@@ -173,7 +173,7 @@ export default function Page() {
 
         <div className="border-t border-line bg-paper px-5 pb-[1.05rem] pt-[0.9rem]">
           <div className="mx-auto max-w-thread">
-            <Composer value={input} onChange={setInput} onSend={() => send(input)} disabled={busy || !session} />
+            <Composer value={input} onChange={setInput} onSend={() => send(input)} ready={!!session} sending={busy} />
             <div className="mt-[0.6rem] text-center text-[0.72rem] text-ink-faint">
               <b className="font-semibold text-ink-soft">Explains what standards say — not legal or compliance advice.</b>{" "}
               One demo session · 50 questions / 24h.
