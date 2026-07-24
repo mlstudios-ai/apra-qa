@@ -375,3 +375,42 @@ streams (the routing hop alone is ~1–2s warm / ~4s cold).
 - **Rollback = `live` alias.** The Function URL and CloudFront target the alias;
   `ignore_changes` on its version lets an operator repoint it without Terraform
   "correcting" it on the next apply.
+
+## Steps 11–13 — auth, promotion, operations (2026-07-23/24)
+
+- **Environment model: `local → dev → prod`, where "dev" is really staging.** Two
+  *deployed* environments (separate Terraform state), plus the developer laptop as the
+  sandbox (`scripts/serve.sh` + `chat.py`). The deployed `dev` is the pre-prod gate: the
+  eval suite runs against it and prod is promoted only if the gate passes. Named `dev`
+  (not `staging`) throughout for brevity; a rename is a labeling change, deferred.
+- **Auth rides `X-Auth-Token`, not `Authorization`.** CloudFront OAC (signing=always)
+  *overwrites* the viewer `Authorization` header with its SigV4 signature toward the
+  Function URL, so a Bearer token never reaches the app. Discovered live at Step 11.
+  `Authorization` still works for local/direct calls.
+- **OAC + POST needs a client-sent body hash.** Lambda rejects unsigned payloads on an
+  OAC origin; every POST client sends `x-amz-content-sha256`. Applies to `chat.py`,
+  `smoke.sh`, and (Step 14) the browser via Web Crypto.
+- **Two guardrails, split by side.** INPUT (question): denied advice topics + prompt
+  attack + PII masking — screens the *original* user message (the agent rewrites the
+  search query and launders advice framing out). OUTPUT (draft): contextual grounding.
+  The topic policy false-positived when run against drafts (neutral obligation language
+  reads as advice), so the concern is split. **Grounding check is OFF by default** (user
+  decision): it false-positived on correct synthesised answers; grounding rests on the
+  strict prompt + retrieval threshold, with a one-flag re-enable. See MODEL_CARD.
+- **One image, two envs, promoted by digest.** ECR is dev-owned; prod reads the repo via
+  a data source. `deploy.yml` builds once and promotes the *same digest* that passed the
+  eval gate on dev — prod never runs un-evaluated bytes. Rollback = the `live` alias.
+- **Deploy role trust is the containment, not the permission set.** `apraqa-deploy` is
+  PowerUserAccess + IAM read + `apraqa-*`-scoped IAM writes — broad, but assumable ONLY
+  by this repo's `main` branch via OIDC. PowerUserAccess grants zero `iam:*`, so IAM
+  *reads* had to be added explicitly for `terraform` refresh (found live).
+- **CI runs Terraform without `terraform.tfvars` (it's gitignored), so variable defaults
+  must be correct per-env.** A stale `app_subdomain` default (`apraqa` on dev) made a CI
+  dev-apply try to claim prod's domain. Anything the pipeline needs is either set as a
+  `TF_VAR_*` in the workflow or carried by a correct default — never assumed from tfvars.
+- **Business metrics via EMF, not PutMetricData.** The app prints an Embedded Metric
+  Format JSON line per request; CloudWatch extracts the `APRAQA` namespace with no extra
+  API call and no new IAM. Powers the dashboard's refusal/block rate and estimated spend.
+- **CVE scan gate with a scoped allowlist.** The deploy gate stops on any CRITICAL not on
+  an explicit, per-CVE allowlist (unfixable-upstream base-OS CVEs, documented in
+  ACCEPTED_RISKS) — a new critical still blocks. Not a lowered bar.
