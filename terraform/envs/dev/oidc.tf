@@ -154,6 +154,25 @@ resource "aws_iam_role_policy" "deploy_iam_scoped" {
         Effect   = "Allow"
         Action   = ["iam:PassRole"]
         Resource = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${var.name_prefix}-*"
+      },
+      {
+        # PowerUserAccess grants ZERO iam:*, so terraform refresh of the IAM/OIDC data
+        # sources and AWS-managed policy attachments (in this same env) fails. READ-only
+        # IAM — no mutations, no secret values (those are Secrets Manager). List actions
+        # don't support resource scoping, hence "*"; writes stay scoped to apraqa-* above.
+        Sid    = "IamReadForRefresh"
+        Effect = "Allow"
+        Action = [
+          "iam:ListOpenIDConnectProviders",
+          "iam:GetOpenIDConnectProvider",
+          "iam:ListRoles",
+          "iam:GetPolicy",
+          "iam:GetPolicyVersion",
+          "iam:ListPolicyVersions",
+          "iam:ListAttachedRolePolicies",
+          "iam:ListRolePolicies",
+        ]
+        Resource = "*"
       }
     ]
   })
