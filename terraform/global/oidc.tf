@@ -1,8 +1,8 @@
 # GitHub Actions OIDC — CI authenticates with NO long-lived AWS keys (CLAUDE.md §7).
 #
-# The OIDC provider is account-global (one per account). This shared dev account already
-# has one, so we REFERENCE it via a data source (read-only — never manage a shared
-# resource). A fork whose account lacks one sets create_github_oidc_provider = true.
+# The OIDC provider is account-global (one per account). This shared account already has
+# one, so we REFERENCE it via a data source (read-only — never manage a shared resource).
+# A fork whose account lacks one sets create_github_oidc_provider = true.
 
 data "tls_certificate" "github_oidc" {
   count = var.create_github_oidc_provider ? 1 : 0
@@ -176,9 +176,4 @@ resource "aws_iam_role_policy" "deploy_iam_scoped" {
       }
     ]
   })
-}
-
-output "deploy_role_arn" {
-  description = "GitHub Actions deploy role (set as the AWS_DEPLOY_ROLE_ARN repo secret)."
-  value       = aws_iam_role.deploy.arn
 }
