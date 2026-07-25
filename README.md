@@ -106,18 +106,24 @@ deploy — three controls do it:
 
 ## Architecture
 
+```mermaid
+flowchart LR
+    user(["User · browser"]) -->|HTTPS| cf["CloudFront<br/>one distribution · OAC"]
+    cf -->|"Web UI /*"| s3[("S3 — Next.js static export")]
+    cf -->|"/api/*"| lam["Lambda Function URL<br/>FastAPI + LWA · streaming"]
+    lam --> cog["Cognito — JWT auth"]
+    lam --> lg["LangGraph agent"]
+    lg --> pc[("Pinecone — vectors")]
+    lg --> br["Bedrock — inference · guardrails"]
+    lg --> ddb[("DynamoDB<br/>checkpointer · quota · audit")]
+    lg -. traces .-> lf["Langfuse"]
+    lam -. metrics .-> cw["CloudWatch — alarms · dashboard"]
 ```
-CloudFront (one distribution, OAC)
-   ├─ /*      → S3 — Next.js static export   [final build step]
-   └─ /api/*  → Lambda Function URL [streaming] — FastAPI + LangGraph
-                  ├─ Cognito     JWT auth (server-side session exchange)
-                  ├─ DynamoDB    checkpointer · quota · audit log
-                  ├─ Pinecone    vector store
-                  ├─ Bedrock     embeddings · inference · guardrails  (ap-southeast-2)
-                  └─ Langfuse    tracing
 
-Langfuse tracing · CloudWatch alarms + dashboard · Terraform IaC · OIDC deploys
-```
+One CloudFront distribution fronts both origins (same-origin, no CORS); both are locked to
+it via Origin Access Control, so neither the bucket nor the Function URL is reachable
+directly. Langfuse tracing · CloudWatch alarms + dashboard · all infra in Terraform ·
+OIDC-only deploys.
 
 Serverless end to end. Scale-to-zero, no idle compute, hard spend caps. The API, edge,
 auth, quotas, and observability are deployed to production; the static frontend is the
@@ -130,6 +136,17 @@ multi-step, the stream emits progress (*Thinking… → Found N passages… → 
 the first feedback is immediate rather than a blank wait.
 
 **Agent**
+
+```mermaid
+flowchart LR
+    t(["turn"]) --> a{"agent<br/>regulatory?"}
+    a -->|general| cv["converse"] --> e(["END"])
+    a -->|regulatory| rt["retrieve"]
+    rt -->|no relevant context| rf["refuse"]
+    rt --> ro["reorder"] --> gn["generate"] --> gd{"guardrail"}
+    gd -->|grounded| ci["cite"] --> e
+    gd -->|"ungrounded / blocked"| rf --> e
+```
 
 LangGraph orchestrates a linear strict path: retrieve → reorder → generate → guardrail →
 cite, where `reorder` reassembles chunks sharing a `doc_id` into `chunk_index` order
