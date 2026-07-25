@@ -87,7 +87,10 @@ The full and subset numbers agree within ~2pts, so the ~50-question gate subset 
 proxy. **Correctness rose 38% → 62.4% with no change to the system** — direct confirmation the
 old ceiling was the ground-truth labels, not retrieval or generation. Per-question answers are
 logged to `dataset/test.results.jsonl` on each run (the graph's answer, path, citation, judge
-verdict). Breakdown of the 250: 156 correct, 59 false-refusals, 34 answered-but-judged-wrong.
+verdict); **the exact run behind this table is committed as evidence at
+`dataset/eval-results-2026-07-24.jsonl`** — 300 graded questions, and its `_summary` line
+carries the same rates shown above. Breakdown of the 250: 156 correct, 59 false-refusals, 34
+answered-but-judged-wrong.
 The residual ~24% false-refusal is Haiku conservatism at `generate` plus occasional retrieval
 misses on very passage-specific questions — now measurable because the labels no longer mask
 it. **Caveat:** the judge is uncalibrated (no measured judge–human agreement), so treat 62.4%

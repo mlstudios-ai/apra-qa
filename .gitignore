@@ -59,3 +59,6 @@ nltk_data/
 
 # Eval run checkpoints (resume-on-failure; §15)
 *.progress.jsonl
+# Eval results log — the runner overwrites this every run (churns). A dated snapshot is
+# committed as evidence instead: dataset/eval-results-<date>.jsonl (referenced by MODEL_CARD).
+dataset/test.results.jsonl
