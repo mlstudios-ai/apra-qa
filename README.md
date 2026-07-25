@@ -1,6 +1,6 @@
 # APRA-QA
 
-### ▶ Live: **[apraqa.mlstudios.ai](https://apraqa.mlstudios.ai)** — auto-login, one demo session, 50 questions / 24h
+### ▶ Live: **[apraqa.mlstudios.ai](https://apraqa.mlstudios.ai)** — auto-login, 50 messages per session
 
 A retrieval-augmented chat assistant for Australian prudential (APRA) standards. It
 answers **strictly from the retrieved standards** — citing the source standard and clause,
