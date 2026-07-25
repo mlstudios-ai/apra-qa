@@ -71,9 +71,32 @@ jobs:
       - name: image scan verdict
         run: scripts/scan-verdict.sh "${{ steps.push.outputs.digest }}"
 
+  deploy_global:
+    name: deploy global (ECR / roles / budget)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.14.5"
+          terraform_wrapper: false
+      # Account-global resources (own state): ECR repo, CI/deploy roles, budget. Normally
+      # a 0-change apply — it runs before the env deploys so any change to the shared
+      # foundation lands first. ECR is assumed to already exist (the build job pushes to
+      # it); a true from-scratch bring-up applies bootstrap -> global -> envs via the DR
+      # runbook, not this pipeline. deployer_role_arn defaults empty here, so terraform
+      # runs as the assumed OIDC deploy role (no double-assume); alarm_email comes from
+      # the TF_VAR_alarm_email workflow env.
+      - name: apply global
+        run: scripts/tf.sh global apply -auto-approve -input=false -no-color
+
   deploy_dev:
     name: deploy dev
-    needs: build
+    needs: [build, deploy_global]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
