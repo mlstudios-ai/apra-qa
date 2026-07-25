@@ -98,6 +98,12 @@ class Settings(BaseSettings):
     bedrock_input_guardrail_id: str = ""
     bedrock_input_guardrail_version: str = "1"
 
+    # --- Eval-set generation (Step 15 tooling, dev-only) ---
+    # Fable isn't on Bedrock, so the corpus-grounded eval generator uses the Anthropic API
+    # directly. Key lives in .env (dev), never shipped to the Lambda. See app/eval/generate.py.
+    anthropic_api_key: str = ""
+    eval_generator_model: str = "claude-fable-5"
+
     # --- Langfuse tracing (§7) — one trace per request, one span per node ---
     langfuse_enabled: bool = True  # off => no tracing; the agent still runs
     langfuse_public_key: str = ""

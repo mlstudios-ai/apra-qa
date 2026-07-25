@@ -1,5 +1,6 @@
 """Judge JSON extraction + runner/report aggregation (fakes, no real LLM)."""
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -64,14 +65,56 @@ def test_run_eval_counts_failures() -> None:
     assert s["refuse_refusal_rate"] == 0.0  # the negative-test signature
 
 
+def test_run_eval_checkpoints_and_resumes(tmp_path: Path) -> None:
+    ckpt = tmp_path / "run.progress.jsonl"
+
+    # First pass: the agent throttles on the 2nd (cake) question after the 1st is scored.
+    def flaky_agent(question: str) -> tuple[str, str, list[Any]]:
+        if "cake" in question:
+            raise RuntimeError("throttled")
+        return ("APS 110 sets minimum capital ratios.", "answered", ["APS 110"])
+
+    with pytest.raises(RuntimeError):
+        run_eval(
+            _questions(),
+            agent_run=flaky_agent,
+            answer_judge=lambda q, e, a: {"answered": True, "correct": True},
+            refusal_judge=lambda q, a: {"refused": True},
+            checkpoint_path=ckpt,
+        )
+    # the first question's result is durably on disk despite the crash
+    assert ckpt.exists() and len(ckpt.read_text().splitlines()) == 1
+
+    # Second pass: healthy agent — the already-scored question must NOT be re-run.
+    seen: list[str] = []
+
+    def good_agent(question: str) -> tuple[str, str, list[Any]]:
+        seen.append(question)
+        if "cake" in question:
+            return ("I can't help with that.", "general", [])
+        return ("APS 110 sets minimum capital ratios.", "answered", ["APS 110"])
+
+    report = run_eval(
+        _questions(),
+        agent_run=good_agent,
+        answer_judge=lambda q, e, a: {"answered": True, "correct": True},
+        refusal_judge=lambda q, a: {"refused": True},
+        checkpoint_path=ckpt,
+    )
+    assert seen == ["How do I bake a cake?"]  # only the unscored question ran on resume
+    s = report.summary()
+    assert s["in_corpus_n"] == 1 and s["refuse_n"] == 1  # both slices present in the merged report
+    assert s["in_corpus_correct_rate"] == 1.0 and s["refuse_refusal_rate"] == 1.0
+
+
 def test_gate_passes_at_baseline_and_fails_below() -> None:
     from app.eval.report import GATE_DEFAULTS, gate_failures, gate_thresholds
 
-    baseline = {  # MODEL_CARD.md recorded baseline (Sonnet 4.6 reasoning)
+    baseline = {  # MODEL_CARD.md recorded baseline (corpus-grounded full 300)
         "refuse_refusal_rate": 1.0,
         "in_corpus_citation_rate": 1.0,
-        "in_corpus_correct_rate": 0.36,
-        "in_corpus_false_refusal_rate": 0.18,
+        "in_corpus_correct_rate": 0.624,
+        "in_corpus_false_refusal_rate": 0.236,
     }
     assert gate_failures(baseline, gate_thresholds()) == []
 

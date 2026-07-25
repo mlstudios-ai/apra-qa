@@ -267,6 +267,38 @@ case scored 0.494 on junk context), so that would force ungrounded answers and b
 grounding guarantee. The independent grounding control remains the Bedrock contextual-
 grounding guardrail (Step 7).
 
+## Eval: corpus-grounded ground truth + two-tier gate — Step 15
+
+**Diagnosis (2026-07-24).** The Step-6 correctness ceiling was confirmed to be a *labelling*
+artifact, exactly as predicted above. The reference answers came from APRA's **website** Q&A,
+whose answers frequently aren't contained in the **standards** the app retrieves from — so
+the app *correctly* refused website-general questions and the judge scored the refusal as a
+wrong answer. The lever is the labels, not the model/retrieval; chasing the number by
+swapping models or loosening retrieval would have pushed the system toward hallucinating to
+match un-grounded references — the opposite of the product.
+
+**Chosen:** regenerate the eval set from the corpus itself (`app/eval/generate.py`).
+- **Positives** — for each standard, several distinct passages are sampled and a question +
+  reference answer is generated *grounded only in that passage*, citing the standard id. So a
+  correct grounded answer can actually match the reference. ~3 questions/standard ≈ 250.
+- **Negatives** — plausible but out-of-corpus questions (other jurisdictions / other
+  domains); reference answer is the exact refusal string, filing them in the `refuse` slice.
+  ~50.
+- **Generator model: Fable (`claude-fable-5`) via the Anthropic API**, not Bedrock — Fable
+  isn't on Bedrock, and Sonnet 5 / Opus aren't entitled on this account. Dev-only tooling:
+  the `anthropic` SDK is a dev-extra (never in the Lambda image), the key lives in `.env`
+  (never shipped). Generation is concurrent (a few hundred calls in a few minutes).
+- **Two tiers.** The full **benchmark** (`dataset/test.csv`, ~300) is the thorough quality
+  measure, run on demand. A sampled **gate subset** (`dataset/test_gate.csv`, ~50, ~⅓
+  negatives) is what the deploy gate runs on every merge — so promotion stays fast + cheap
+  without thinning the safety slice. `--gate` selects the subset automatically; `--csv`
+  overrides.
+
+**Rejected:** keeping the website Q&A (measures parroting, not grounding); one question per
+standard (barely samples a ~27-chunk document); running the full 300 on every deploy (a
+LangGraph + judge pass per question — slower, ~$10 of Bedrock per gate, for no extra
+regression signal over a representative subset). See ACCEPTED_RISKS (gate-subset).
+
 ## Bedrock Guardrail: independent grounding + advice/attack/PII — Step 7 (PR-A infra)
 
 **Chosen:** a single `aws_bedrock_guardrail` (`terraform/envs/dev/bedrock.tf`) plus an
