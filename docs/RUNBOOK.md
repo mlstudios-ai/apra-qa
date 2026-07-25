@@ -69,12 +69,15 @@ retrieval. Check the Pinecone index (`scripts/ingest.sh search "capital adequacy
 re-ingest. State (S3) and the container image (ECR) are the only durable prerequisites;
 everything else is declared. **Tested once in dev — see BUILD_LOG Step 13.**
 
-**Prerequisites:** the remote-state bucket + lock table (bootstrap, Step 1) and the ECR
-image exist; the deployer role is assumable; `.env` holds Pinecone + Langfuse keys.
+**Prerequisites:** the remote-state bucket + lock table (bootstrap, Step 1) exist; the
+deployer role is assumable; `.env` holds Pinecone + Langfuse keys. The ECR repo + CI/deploy
+roles are recreated by the `global` root below — only the image *content* (or a
+rebuild+push) is needed.
 
 **Rebuild an environment:**
 ```
-scripts/tf.sh <env> apply -var api_image_digest=<sha256:...>   # recreate all resources
+scripts/tf.sh global apply                                     # account-global: ECR, CI/deploy roles, budget (before any env)
+scripts/tf.sh <env> apply -var api_image_digest=<sha256:...>   # recreate the env's resources
 scripts/put-secrets.sh                                          # TF_ENV=<env> — Pinecone/Langfuse
 scripts/setup-demo-user.sh                                      # TF_ENV=<env> — demo password
 scripts/deploy-env.sh <env> <sha256:...>                        # alias → live, smoke

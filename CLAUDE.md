@@ -105,12 +105,13 @@ frontend/
   app/  components/  lib/  tests/
 
 terraform/
-  modules/          reusable components
+  bootstrap/        local-state root: creates the S3 state bucket + lock table
+  global/           account-scoped state: ECR, CI + deploy roles, budget
+  modules/          by-concern, shared by both envs:
+                    data · auth · guardrails · compute · edge · observability
   envs/
-    dev/
-    prod/
-  # per-env: backend.tf, budget.tf, ecr.tf, lambda.tf, cloudfront.tf,
-  #          dns.tf, cognito.tf, bedrock.tf, dynamodb.tf, iam.tf
+    dev/            thin roots — one module block per concern + tfvars;
+    prod/           plumbing only (backend, providers, data, variables, outputs)
 
 .github/workflows/
   ci.yml            lint, test, scan on every PR

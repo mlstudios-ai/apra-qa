@@ -124,6 +124,22 @@ not an autocomplete.
   acceptable *if* every mutation is name-prefix-scoped and it can only be assumed from
   that ref. Note PowerUserAccess grants **zero `iam:*`** — IAM reads for `terraform`
   refresh must be added explicitly.
+- **Share by-concern modules; never copy-paste environment roots.** Duplicated roots
+  drift and double every change. Factor the stack into modules that each own one concern,
+  take only variables, and expose outputs; the env root is thin wiring. **Modules never
+  reference sibling modules** — the root passes one module's outputs into the next. Place a
+  resource in the module that *consumes* it (a function's execution role belongs with the
+  function; a CDN→function permission with the CDN) so the module graph stays acyclic.
+- **Account-global singletons get their own root + state, not an environment's.** A shared
+  container registry, the CI/CD roles, an account-wide budget are one-per-account and
+  depended on by every environment. If they live inside one env, tearing that env down
+  orphans the shared resource or breaks CI auth. Give them a separate state; other roots
+  read them **by name via a `data` source** — depending on the resource existing, not on
+  its state.
+- **Restructure live infrastructure with state moves, never a teardown.** `moved{}` (within
+  a state) and `import{}` / `removed{}` (across states) relocate resources with no
+  create/destroy. Gate each step on a plan that reads **zero-change** before applying — a
+  running stack is refactored into modules with no downtime, no data loss, and no re-ingest.
 
 ## 6. Cost control
 
