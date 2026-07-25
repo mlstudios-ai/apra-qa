@@ -100,8 +100,11 @@ jobs:
           # Scan each Terraform PROJECT dir explicitly: tfsec does not descend from a
           # parent that has no .tf files, so `tfsec terraform/` scanned nothing (found
           # at Step 10 — the gate was silently vacuous). Findings are suppressed only
-          # by inline `#tfsec:ignore:<rule>` comments carrying a rationale.
+          # by inline `#tfsec:ignore:<rule>` comments carrying a rationale. tfsec follows
+          # the local module calls in the env roots, so modules/ is covered via those
+          # scans (its inline ignores apply); global/ is a separate root, scanned directly.
           /tmp/tfsec terraform/bootstrap --no-color
+          /tmp/tfsec terraform/global --no-color
           /tmp/tfsec terraform/envs/dev --no-color
           /tmp/tfsec terraform/envs/prod --no-color
 
@@ -120,8 +123,11 @@ jobs:
           # plan runs as the read-only CI role, not the deployer.
           TF_VAR_alarm_email: ${{ secrets.ALARM_EMAIL || 'ci-noreply@example.com' }}
         run: |
+          scripts/tf.sh global validate
           scripts/tf.sh dev validate
           scripts/tf.sh prod validate
+          # Account-global root (ECR / deploy roles / budget) — read-only drift check.
+          scripts/tf.sh global plan -lock=false -no-color
           scripts/tf.sh dev plan -lock=false -no-color -out=tfplan
           # Redacted summary: resource addresses + counts only (no attribute values / account id).
           terraform -chdir=terraform/envs/dev show -no-color tfplan \

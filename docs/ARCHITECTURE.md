@@ -5,6 +5,41 @@ Newest at the bottom. This is a running log built up step by step, not a one-sho
 
 ---
 
+## System overview
+
+The deployed system at a glance — the decision entries below are the *why* behind each
+piece.
+
+```mermaid
+flowchart LR
+    user(["User · browser"]) -->|HTTPS| cf["CloudFront<br/>one distribution · OAC"]
+    cf -->|"Web UI /*"| s3[("S3 — Next.js static export")]
+    cf -->|"/api/*"| lam["Lambda Function URL<br/>FastAPI + LWA · streaming"]
+    lam --> cog["Cognito — JWT auth"]
+    lam --> lg["LangGraph agent"]
+    lg --> pc[("Pinecone — vectors")]
+    lg --> br["Bedrock — inference · guardrails"]
+    lg --> ddb[("DynamoDB<br/>checkpointer · quota · audit")]
+    lg -. traces .-> lf["Langfuse"]
+    lam -. metrics .-> cw["CloudWatch — alarms · dashboard"]
+```
+
+**Agent graph** — a general turn answers directly; a regulatory turn *must* retrieve, and
+refuses when the corpus is silent or the guardrail blocks an ungrounded draft.
+
+```mermaid
+flowchart LR
+    t(["turn"]) --> a{"agent<br/>regulatory?"}
+    a -->|general| cv["converse"] --> e(["END"])
+    a -->|regulatory| rt["retrieve"]
+    rt -->|no relevant context| rf["refuse"]
+    rt --> ro["reorder"] --> gn["generate"] --> gd{"guardrail"}
+    gd -->|grounded| ci["cite"] --> e
+    gd -->|"ungrounded / blocked"| rf --> e
+```
+
+---
+
 ## Compute: LangGraph agent on Lambda + Lambda Web Adapter (not Fargate)
 
 **Chosen:** FastAPI + LangGraph on Lambda, fronted by a Function URL with
@@ -446,3 +481,61 @@ streams (the routing hop alone is ~1–2s warm / ~4s cold).
 - **CVE scan gate with a scoped allowlist.** The deploy gate stops on any CRITICAL not on
   an explicit, per-CVE allowlist (unfixable-upstream base-OS CVEs, documented in
   ACCEPTED_RISKS) — a new critical still blocks. Not a lowered bar.
+
+## Terraform structure: account-global root, by-concern modules, thin env roots
+
+```mermaid
+flowchart TB
+    boot["bootstrap · local state<br/>S3 state bucket + DynamoDB lock"]
+    gl["global · own state<br/>ECR · CI + deploy roles · budget"]
+    subgraph mods["modules · shared, no state of their own"]
+        direction LR
+        m1["data"]
+        m2["auth"]
+        m3["guardrails"]
+        m4["compute"]
+        m5["edge"]
+        m6["observability"]
+    end
+    dev["envs/dev · state<br/>module calls + tfvars"]
+    prod["envs/prod · state<br/>module calls + tfvars"]
+    dev --> mods
+    prod --> mods
+    dev -. reads ECR by name .-> gl
+    prod -. reads ECR by name .-> gl
+    boot -. state backend .-> gl
+    boot -. state backend .-> dev
+    boot -. state backend .-> prod
+```
+
+**Chosen:** three tiers — `bootstrap/` (local state; creates the S3 state bucket + lock
+table), `global/` (account-scoped resources in their own state: ECR repo, CI + deploy
+roles, budget), and per-env roots (`envs/dev`, `envs/prod`) that are thin wiring over six
+by-concern modules in `modules/` — `data`, `auth`, `guardrails`, `compute`, `edge`,
+`observability`. Each module owns one concern and takes only variables; the env root passes
+one module's outputs into the next — modules never reference each other.
+**Rejected:** flat per-env roots that duplicate every resource; one monolithic `app`
+module; keeping the account-global resources inside `envs/dev`.
+**Why:**
+- **Account-global resources get their own state.** The ECR repo, the OIDC CI/deploy roles,
+  and the budget are one-per-account singletons both environments depend on. Isolating them
+  in `global/` means a dev or prod rebuild can never orphan the shared image or break CI
+  authentication. Env roots read the ECR repo by name via a `data` source, so they depend
+  on the *resource existing*, not on `global/`'s state — no remote-state coupling.
+- **By concern, not one big module.** Separate modules keep blast radius legible and each
+  independently reviewable. Boundaries follow the dependency DAG: `compute` consumes the
+  table / pool / guardrail ARNs, `edge` consumes the Function URL, `observability` watches
+  both.
+- **Two placement calls avoid module cycles.** The runtime Lambda role lives *inside*
+  `compute` (it is the function's execution identity, and its policy references the log
+  group) rather than a separate `security` module — which would make `compute` and
+  `security` mutually dependent. The two CloudFront→Lambda invoke permissions live in `edge`
+  (the downstream consumer of the Function URL), not `compute`, for the same reason. With
+  the account-global IAM in `global/`, no standalone env-level security module remains.
+- **Provider + naming specifics.** `edge` receives the `us_east_1` provider via
+  `providers = { ... }` for the CloudFront ACM certificate (must be `us-east-1` regardless
+  of stack region). Guardrail names are `<prefix>-<env>-…`, account-unique per environment.
+- **Fork-portable throughout.** Nothing is hardcoded: names derive from `name_prefix`, the
+  account id from `data.aws_caller_identity`, the domain from variables with the hosted zone
+  read (never created). A fork applies `bootstrap → global → envs` for its own isolated
+  stack.

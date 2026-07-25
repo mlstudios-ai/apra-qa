@@ -18,10 +18,17 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$REPO_ROOT"
 
-ENV="${1:?usage: scripts/tf.sh <env> <terraform args...>}"; shift
+ENV="${1:?usage: scripts/tf.sh <env|global> <terraform args...>}"; shift
 NAME_PREFIX="${NAME_PREFIX:-apraqa}"
 AWS_REGION="${AWS_REGION:-ap-southeast-2}"
-DIR="terraform/envs/${ENV}"
+
+# `global` is the account-scoped root (ECR / deploy roles / budget); every other value
+# is an environment under envs/. Both use the same S3 backend, keyed by <name>.
+if [ "$ENV" = "global" ]; then
+  DIR="terraform/global"
+else
+  DIR="terraform/envs/${ENV}"
+fi
 
 ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
 

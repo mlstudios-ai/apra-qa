@@ -1,17 +1,18 @@
-# One CloudFront distribution for SPA + API (CLAUDE.md §5): Function URLs can't take
+# Edge: one CloudFront distribution for SPA + API (CLAUDE.md §5). Function URLs can't take
 # custom domains, and a single origin makes the app same-origin — no CORS at all.
 #
-#   /*      -> S3 (Next.js static export at Step 14; bucket exists now, empty)
+#   /*      -> S3 (Next.js static export; private, CloudFront-only via OAC)
 #   /api/*  -> Lambda Function URL (OAC SigV4, RESPONSE_STREAM passthrough)
 #
-# Both origins are locked to this distribution via Origin Access Control — neither is
-# reachable directly (§11; the Function URL negative test asserts the 403).
+# Also owns: the ACM cert (us-east-1), the Route53 validation + alias records, and the two
+# CloudFront->Lambda invoke permissions (downstream of compute; kept here to keep the
+# module dependency one-directional).
 
 locals {
   use_domain = var.hosted_zone_name != ""
   app_fqdn   = "${var.app_subdomain}.${var.hosted_zone_name}"
   # "https://<id>.lambda-url.<region>.on.aws/" -> bare hostname for the origin.
-  function_url_host = replace(replace(aws_lambda_function_url.api.function_url, "https://", ""), "/", "")
+  function_url_host = replace(replace(var.function_url, "https://", ""), "/", "")
 }
 
 # --- SPA bucket (private; CloudFront-only via OAC) ------------------------------------
@@ -20,7 +21,7 @@ locals {
 # the §11 audit trail — S3 server access logging would duplicate them.
 #tfsec:ignore:aws-s3-enable-bucket-logging
 resource "aws_s3_bucket" "web" {
-  bucket = "${var.name_prefix}-${var.environment}-web-${data.aws_caller_identity.current.account_id}"
+  bucket = "${var.name_prefix}-${var.environment}-web-${var.account_id}"
 }
 
 resource "aws_s3_bucket_public_access_block" "web" {
@@ -78,7 +79,7 @@ resource "aws_s3_bucket_policy" "web" {
 # §11 asks for a lifecycle rule, not history), and no logging-of-the-log-bucket recursion.
 #tfsec:ignore:aws-s3-enable-versioning tfsec:ignore:aws-s3-enable-bucket-logging
 resource "aws_s3_bucket" "cf_logs" {
-  bucket = "${var.name_prefix}-${var.environment}-cf-logs-${data.aws_caller_identity.current.account_id}"
+  bucket = "${var.name_prefix}-${var.environment}-cf-logs-${var.account_id}"
 }
 
 resource "aws_s3_bucket_public_access_block" "cf_logs" {
@@ -163,8 +164,8 @@ resource "aws_cloudfront_response_headers_policy" "security" {
       override        = true
     }
     content_security_policy {
-      # Same-origin app; SSE via connect-src 'self'. Revisit at Step 14 if the Next.js
-      # export needs inline styles beyond this.
+      # Same-origin app; SSE via connect-src 'self'. script-src allows 'unsafe-inline'
+      # because the Next.js export needs inline hydration (found live at Step 14).
       content_security_policy = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
       override                = true
     }
@@ -264,4 +265,99 @@ resource "aws_cloudfront_distribution" "app" {
   }
 
   depends_on = [aws_s3_bucket_acl.cf_logs]
+}
+
+# --- Domain + certificate (§11) -------------------------------------------------------
+# The hosted zone already exists and is looked up, NEVER created or otherwise managed —
+# only our validation CNAME and the app's alias records are added. Everything here is
+# conditional on hosted_zone_name being set (a fork without a domain deploys on
+# *.cloudfront.net).
+
+data "aws_route53_zone" "root" {
+  count = local.use_domain ? 1 : 0
+  name  = var.hosted_zone_name
+}
+
+# ACM must be us-east-1 for CloudFront, regardless of stack region (§5).
+resource "aws_acm_certificate" "app" {
+  count             = local.use_domain ? 1 : 0
+  provider          = aws.us_east_1
+  domain_name       = local.app_fqdn
+  validation_method = "DNS"
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+resource "aws_route53_record" "cert_validation" {
+  for_each = local.use_domain ? {
+    for dvo in aws_acm_certificate.app[0].domain_validation_options : dvo.domain_name => {
+      name   = dvo.resource_record_name
+      type   = dvo.resource_record_type
+      record = dvo.resource_record_value
+    }
+  } : {}
+
+  zone_id = data.aws_route53_zone.root[0].zone_id
+  name    = each.value.name
+  type    = each.value.type
+  records = [each.value.record]
+  ttl     = 300
+}
+
+resource "aws_acm_certificate_validation" "app" {
+  count                   = local.use_domain ? 1 : 0
+  provider                = aws.us_east_1
+  certificate_arn         = aws_acm_certificate.app[0].arn
+  validation_record_fqdns = [for r in aws_route53_record.cert_validation : r.fqdn]
+}
+
+resource "aws_route53_record" "app_a" {
+  count   = local.use_domain ? 1 : 0
+  zone_id = data.aws_route53_zone.root[0].zone_id
+  name    = local.app_fqdn
+  type    = "A"
+
+  alias {
+    name                   = aws_cloudfront_distribution.app.domain_name
+    zone_id                = aws_cloudfront_distribution.app.hosted_zone_id
+    evaluate_target_health = false
+  }
+}
+
+resource "aws_route53_record" "app_aaaa" {
+  count   = local.use_domain ? 1 : 0
+  zone_id = data.aws_route53_zone.root[0].zone_id
+  name    = local.app_fqdn
+  type    = "AAAA"
+
+  alias {
+    name                   = aws_cloudfront_distribution.app.domain_name
+    zone_id                = aws_cloudfront_distribution.app.hosted_zone_id
+    evaluate_target_health = false
+  }
+}
+
+# --- CloudFront -> Lambda invoke permissions ------------------------------------------
+# Only CloudFront (via OAC, SigV4) may invoke the Function URL. TWO grants required — the
+# AWS docs' example gives both, and empirically the URL returns 403 with only
+# InvokeFunctionUrl (found live at Step 10; RESPONSE_STREAM invokes need InvokeFunction).
+resource "aws_lambda_permission" "cloudfront_invoke_url" {
+  statement_id           = "AllowCloudFrontOAC"
+  action                 = "lambda:InvokeFunctionUrl"
+  function_name          = var.function_name
+  qualifier              = var.alias_name
+  principal              = "cloudfront.amazonaws.com"
+  source_arn             = aws_cloudfront_distribution.app.arn
+  function_url_auth_type = "AWS_IAM"
+}
+
+resource "aws_lambda_permission" "cloudfront_invoke_function" {
+  statement_id  = "AllowCloudFrontInvokeFunction"
+  action        = "lambda:InvokeFunction"
+  function_name = var.function_name
+  qualifier     = var.alias_name
+  principal     = "cloudfront.amazonaws.com"
+  source_arn    = aws_cloudfront_distribution.app.arn
 }

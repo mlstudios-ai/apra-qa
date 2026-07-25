@@ -1,7 +1,8 @@
 # One repository for the single shared container image (API + ingestion differ only by
-# entrypoint — CLAUDE.md §5). Immutable tags: images are referenced by digest and never
-# by `latest`, so tag overwrite is disallowed. Scan on push. prevent_destroy — holds
-# images across code rollbacks.
+# entrypoint — CLAUDE.md §5). Account-global: the same digest that passes the eval gate
+# on dev is what deploys to prod (§15), so one repo serves both environments. Immutable
+# tags: images are referenced by digest and never by `latest`, so tag overwrite is
+# disallowed. Scan on push. prevent_destroy — holds images across code rollbacks.
 
 resource "aws_ecr_repository" "app" {
   name                 = "${var.name_prefix}-app"
