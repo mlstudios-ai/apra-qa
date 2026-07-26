@@ -3,6 +3,7 @@ name = "apraqa-backend"
 version = "0.1.0"
 description = "Agentic RAG over Australian APRA prudential standards — LangGraph agent, strict grounded retrieval."
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.12,<3.13"
 
 # Curated to the CLAUDE.md §3 stack: Bedrock only (no OpenAI/Google), FastAPI (no

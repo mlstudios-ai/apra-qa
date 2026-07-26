@@ -226,5 +226,17 @@ conversation management, anything always-on.
 
 ---
 
+## License & attribution
+
+Released under the [MIT License](LICENSE) — © 2026 Anna Huang. Free to use, modify,
+and build on, including commercially; retain the copyright notice.
+
+Published as a reference implementation of enterprise-grade practice applied to an
+agentic RAG system. The APRA prudential standards it indexes are © the Australian
+Prudential Regulation Authority and are not covered by this license. This is a
+technical demonstration, **not regulatory or compliance advice**.
+
+---
+
 **Anna Huang** — [LinkedIn](https://linkedin.com/in/ayhh) ·
 [GitHub](https://github.com/mlstudios-ai)
