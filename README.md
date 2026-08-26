@@ -176,8 +176,37 @@ The four-strategy comparison is the notebook, not a live mode.
 
 ## Stack
 
-Python · FastAPI · LangGraph · AWS Lambda · Bedrock · Pinecone · DynamoDB · Cognito ·
-Terraform · Langfuse · Next.js · TypeScript
+| Concern | Choice |
+|---|---|
+| Agent orchestration | LangGraph (tool-calling loop, typed state) |
+| LLM + embeddings | Amazon Bedrock |
+| Safety | Bedrock Guardrails (contextual grounding) |
+| Vector store | Pinecone serverless |
+| Observability | Langfuse + CloudWatch |
+| API | FastAPI on Lambda via AWS Lambda Web Adapter |
+| Frontend | Next.js static export → S3 (+ Tailwind) |
+| IaC | Terraform |
+| CI/CD | GitHub Actions, OIDC to AWS |
+| Languages | Python 3.12 · TypeScript |
+
+**AWS services**
+
+- **Bedrock** — generation, embeddings, and Guardrails
+- **Lambda** — API (FastAPI + LWA, streaming) and a second ingestion Lambda from the same image
+- **ECR** — container image (zip limit exceeded by LangGraph deps)
+- **DynamoDB** (on-demand) — LangGraph checkpointer, quota, audit trail, query cache
+- **CloudFront** — single distribution fronting both the SPA (S3) and the API (Function URL), via OAC
+- **S3** — Next.js static export, plus access logs and Terraform state
+- **ACM** — TLS cert for `apraqa.mlstudios.ai` (in `us-east-1`, CloudFront requirement)
+- **Route53** — DNS in the existing `mlstudios.ai` hosted zone
+- **Cognito** — user pool, JWT auth (one shared demo user)
+- **Secrets Manager** — demo credentials and secrets
+- **CloudWatch** — logs, alarms, dashboard
+- **SNS** — alarm notifications to email
+- **AWS Budgets** — spend cap / budget alarm
+- **IAM + OIDC** — CI/deploy roles, no long-lived credentials
+
+Everything scales to zero — no always-on compute; the system is entirely request-driven.
 
 ## Running it
 
