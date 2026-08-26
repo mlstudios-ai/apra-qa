@@ -169,7 +169,24 @@ A step is **not done** on "it compiles" or "the plan applied cleanly."
   unattended (missing IAM permission, gitignored config, a scan gate that was never
   exercised). Trigger the real workflow and watch it go green through to prod.
 
-## 8. Documentation artifacts
+## 8. CI/CD pipeline
+
+The pipeline is the enforcement layer for everything above — the standards only hold if a
+robot checks them on every change. Two workflows: a **PR gate** (fast, non-deploying,
+runs on every pull request) and a **deploy pipeline** (build → dev → gate → prod, runs on
+merge to `main`). Deploys happen only from `main`, only through the pipeline, never a laptop.
+
+| Practice | Why |
+|---|---|
+| **Two workflows: a PR gate and a deploy pipeline.** PRs run cheap checks; merge to `main` triggers build → deploy-dev → gate → promote-prod. | Fast feedback on proposals; production changes only ever originate from a reviewed, merged commit run through the same automated path. |
+| **Every PR check blocks merge — none is advisory-only.** Lint + format, type-check, unit/integration tests + coverage floor, dependency audit, IaC `fmt`/`validate`/`tfsec`, and `terraform plan` posted as a PR comment. Branch protection requires them green. | A check that doesn't block merge is documentation, not a gate. The `plan` comment lets a human see the infra diff *before* it applies. |
+| **Scan dependencies against a live advisory feed, and expect a green PR to go red with no code change.** `pip-audit` / `npm audit` re-check the locked tree every run; a newly published advisory fails the next PR — even a docs-only one. Fix by bumping to the patched version, never by muting the check. | "Known-vulnerable dependency in production" should be caught by a robot before a human. Yesterday's clean tree is today's vulnerable one — the re-check is the control working, not a flake. |
+| **Keep dependencies current on a cadence, not in a panic.** Automated update PRs (Dependabot / Renovate) plus a committed lockfile. | Routine, reproducible bumps beat scrambling when the audit suddenly blocks an unrelated PR. |
+| **Pin the tools that gate you** — scanner and Action versions to a fixed version / SHA. | So *unexpected* red is only ever the live advisory feed (deliberate, above), never a scanner or action silently changing its rules mid-stream. A mutable action tag is also a supply-chain hole. |
+| **The deploy pipeline is itself gated and self-heals.** Build + scan the immutable image, deploy to dev, run the eval/quality gate (block promotion below threshold), apply to prod **by digest**, smoke-test the live health endpoint, and on any failure move the alias back to the previous version. | Promotion is earned by passing a gate, not by a merge happening. A failed deploy must roll back on its own, not need a human at 2am. |
+| **Secret-scan the diff in CI** (e.g. gitleaks / trufflehog), backing the §3 placeholder discipline. | The one time a real credential slips past human review, a robot should catch it before it's public, permanent, and in the git history forever. |
+
+## 9. Documentation artifacts
 
 Keep these alongside the code, updated as you go:
 
@@ -180,7 +197,7 @@ Keep these alongside the code, updated as you go:
   to revisit.
 - **A model/risk card + runbook** for anything user-facing or operational.
 
-## 9. Reversibility & rollback (quick reference)
+## 10. Reversibility & rollback (quick reference)
 
 | To undo… | Do this |
 |---|---|
